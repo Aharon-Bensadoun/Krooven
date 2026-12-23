@@ -77,6 +77,8 @@ export class Characters {
     for (const s of ['corsaires', 'vigie'] as const) for (const b of this.bodies[s]) b.near.visible = b.far.visible = false;
     poses.forEach((p, i) => {
       if (!p.visible) return;
+      // Un coéquipier qui traverse la caméra n'est pas dessiné : on ne verrait que l'intérieur de sa tête
+      if (eye && p.dead < 0 && Math.hypot(p.x - eye.x, p.z - eye.z) < 0.5 && Math.abs(p.y + 1 - eye.y) < 1.2) return;
       const g = groundY(i), near = !eye || Math.hypot(p.x - eye.x, p.y + 1 - eye.y, p.z - eye.z) < range, body = this.bodies[p.side][used[p.side]++];
       (near ? body.near : body.far).visible = true; this.draw(p, i, dt, body, g, near);
       const k = clamp(1 - (p.y - g) * 0.6, 0.3, 1);

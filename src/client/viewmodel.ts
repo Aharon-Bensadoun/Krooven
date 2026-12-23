@@ -52,7 +52,9 @@ export class Viewmodel {
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshBasicMaterial({ map: star, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     this.flash.position.copy(RIFLE.muzzle).z -= 0.05; this.flash.visible = false; this.gun.add(this.flash);
     const arm = (side: Side) => {
-      const s = models.arms[side], { skeleton, bones } = rig(s), mesh = new THREE.SkinnedMesh(s.near, new THREE.MeshLambertMaterial({ map: s.map, normalMap: s.normalMap, side: THREE.DoubleSide }));
+      const s = models.arms[side], { skeleton, bones } = rig(s), mat = new THREE.MeshLambertMaterial({ map: s.map, normalMap: s.normalMap, side: THREE.DoubleSide }), mesh = new THREE.SkinnedMesh(s.near, mat);
+      // Remonte les tons sombres : des gants noirs à contre-jour ne seraient qu'une tache
+      mat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.7));'); };
       mesh.bind(skeleton, new THREE.Matrix4()); mesh.matrixAutoUpdate = false; mesh.frustumCulled = false; mesh.visible = false; this.scene.add(mesh); return { mesh, bones };
     };
     this.arms = { corsaires: arm('corsaires'), vigie: arm('vigie') };

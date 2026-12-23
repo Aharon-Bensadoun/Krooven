@@ -120,8 +120,8 @@ function buildPortSalin(): GameMap {
     bounds: { x0: -44, z0: -28, x1: 44, z1: 28 },
     solids: s,
     spawns: {
-      corsaires: [0, -1.8, 1.8, -3.6, 3.6].map((z, i) => ({ pos: p(-41 + (i === 0 ? 2.4 : 0), z), yaw: -Math.PI / 2 })),
-      vigie: [1.6, -0.2, 3.4, -2, 5.2].map((z, i) => ({ pos: p(42 - (i === 0 ? 2.4 : 0), z), yaw: Math.PI / 2 })),
+      corsaires: [0, -2.6, 2.6, -5.2, 5.2].map((z, i) => ({ pos: p(-41.6 + (i === 0 ? 3.6 : 0), z), yaw: -Math.PI / 2 })),
+      vigie: [1.6, -1, 4.2, -3.6, 6.8].map((z, i) => ({ pos: p(42.2 - (i === 0 ? 3.6 : 0), z), yaw: Math.PI / 2 })),
     },
     sites: [{ zone: 'A', x: 23.5, z: -21.5, r: 6 }, { zone: 'B', x: 22, z: 21.4, r: 6.5 }],
     holds: [
