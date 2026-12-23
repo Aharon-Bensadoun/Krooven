@@ -52,7 +52,7 @@ button, select, input { font: inherit; color: inherit; }
 /* --- Menu : étiquettes de cargaison posées sur le port --- */
 #menu { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(340px, 500px) 1fr; align-items: center; padding: clamp(16px, 3.4vh, 60px) clamp(20px, 5vw, 76px); overflow: auto; background: linear-gradient(90deg, rgba(11, 20, 28, .9), rgba(11, 20, 28, .62) 38%, transparent 68%); }
 #menu h1 { font: 400 clamp(52px, min(8.2vw, 12vh), 122px)/.88 var(--pochoir); letter-spacing: -.01em; color: var(--ecume); }
-#menu .accroche { margin: 1.4vh 0 2.4vh; max-width: 32ch; font-size: 22px; line-height: 1.3; color: var(--ecume); }
+#menu .accroche { margin: 1.4vh 0 2.4vh; max-width: 44ch; font-size: 21px; line-height: 1.3; color: var(--ecume); }
 #menu fieldset { border: 0; padding: 0; margin-bottom: 1.8vh; } #menu legend { padding: 0; margin-bottom: 8px; font-size: 18px; color: var(--sourdine); }
 .choix { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
 .choix label { position: relative; cursor: pointer; } .choix input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
@@ -62,8 +62,13 @@ button, select, input { font: inherit; color: inherit; }
 .actions { display: flex; gap: 10px; margin: 2.4vh 0; }
 .actions button { border: 0; cursor: pointer; padding: 15px 30px; font-weight: 700; font-size: 22px; background: rgba(245, 236, 220, .14); } .actions button.principal { background: var(--ecume); color: var(--encre); } .actions button:hover { background: var(--soleil); color: var(--encre); }
 .reglages { display: grid; grid-template-columns: auto 1fr 52px; gap: .7vh 16px; align-items: center; } .reglages input[type=checkbox] { justify-self: start; width: 18px; height: 18px; accent-color: var(--soleil); } .reglages output { text-align: right; } .reglages input[type=range] { accent-color: var(--soleil); width: 100%; } .reglages select { grid-column: 2 / 4; padding: 5px 8px; background: #1b2a35; border: 0; }
-.touches { margin-top: 2vh; display: grid; grid-template-columns: repeat(2, auto 1fr); gap: 3px 12px; font-size: 16px; color: var(--sourdine); } .touches kbd { font: 600 16px/1.3 var(--texte); color: var(--ecume); }
+.cases { grid-column: 2 / 4; display: flex; align-items: center; gap: 12px; } .cases label { margin-left: auto; }
+.touches { align-self: end; justify-self: end; padding: 14px 18px; background: rgba(11, 20, 28, .72); display: grid; grid-template-columns: repeat(2, auto auto); gap: 3px 14px; font-size: 16px; color: var(--sourdine); } .touches kbd { font: 600 16px/1.3 var(--texte); color: var(--ecume); }
 .note { margin-top: 16px; color: var(--soleil); }
 .chargement { position: fixed; left: clamp(20px, 5vw, 76px); bottom: 40px; font-size: 20px; }
-@media (max-width: 760px) { #menu { grid-template-columns: 1fr; background: rgba(11, 20, 28, .78); } .choix { grid-auto-flow: row; grid-template-columns: 1fr 1fr; } }
+@media (max-height: 800px) {
+  #menu { padding-block: 14px; } #menu h1 { font-size: clamp(40px, 9.5vh, 72px); } #menu .accroche { margin: 6px 0 10px; font-size: 18px; } #menu fieldset { margin-bottom: 8px; } #menu legend { margin-bottom: 4px; font-size: 16px; }
+  .choix span { padding: 6px 8px; font-size: 17px; } .choix span small { margin-top: 1px; font-size: 14px; } .actions { margin: 12px 0; } .actions button { padding: 9px 26px; font-size: 20px; } .reglages { gap: 3px 14px; font-size: 16px; } .reglages select { padding: 2px 8px; }
+}
+@media (max-width: 760px) { .touches { justify-self: start; margin-top: 14px; } #menu { grid-template-columns: 1fr; background: rgba(11, 20, 28, .78); } .choix { grid-auto-flow: row; grid-template-columns: 1fr 1fr; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

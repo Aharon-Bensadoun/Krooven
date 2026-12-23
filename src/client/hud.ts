@@ -1,6 +1,6 @@
 import type { GameMap } from '../sim/map';
 import type { Player } from '../sim/player';
-import type { Sim } from '../sim/sim';
+import { NONSTOP, type Sim } from '../sim/sim';
 import type { Side } from '../sim/types';
 import { KR7 } from '../sim/weapon';
 
@@ -69,7 +69,7 @@ export class Hud {
     const left = Math.max(0, sim.phaseEnd - sim.time), s = Math.ceil(left);
     this.set('t', sim.phase === 'over' ? '–:––' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, (v) => (this.q('.chrono span').textContent = v));
     this.set('tp', String(sim.phase === 'live' && left < 15), (v) => this.q('.chrono').classList.toggle('presse', v === 'true'));
-    this.set('r', sim.phase === 'freeze' ? 'Préparez-vous' : `Manche ${sim.round}`, (v) => (this.q('.chrono small').textContent = v));
+    this.set('r', sim.phase === 'freeze' ? 'Préparez-vous' : sim.nonstop ? `Premier à ${NONSTOP.winAt}` : `Manche ${sim.round}`, (v) => (this.q('.chrono small').textContent = v));
     for (const [t, sel] of [[me.team, '.camp.a'], [me.team === 0 ? 1 : 0, '.camp.b']] as const) {
       const el = this.q(sel), side = sim.sideOf(t);
       this.set('c' + sel, side, (v) => (el.className = `camp ${sel.slice(-1)} ${v}`));
@@ -86,7 +86,7 @@ export class Hud {
       this.set('g', String(g), () => { this.cross[0].style.left = `${-g - 9}px`; this.cross[1].style.left = `${g}px`; this.cross[2].style.top = `${-g - 9}px`; this.cross[3].style.top = `${g}px`; });
     }
     this.set('fps', o.fps ?? '', (v) => { const f = this.q('.fps'); f.hidden = !v; f.textContent = v; });
-    this.set('spec', me.alive || sim.phase === 'over' ? '' : view === me ? 'Vous êtes à terre' : `Vous suivez <b>${esc(view.name)}</b><small>Clic : joueur suivant. Espace : accélérer.</small>`, (v) => { const e = this.q('.spectateur'); e.hidden = !v; e.innerHTML = v; });
+    this.set('spec', me.alive || sim.phase === 'over' ? '' : sim.nonstop ? `Retour dans <b>${Math.max(1, Math.ceil(me.respawnAt - sim.time))}</b>` : view === me ? 'Vous êtes à terre' : `Vous suivez <b>${esc(view.name)}</b><small>Clic : joueur suivant. Espace : accélérer.</small>`, (v) => { const e = this.q('.spectateur'); e.hidden = !v; e.innerHTML = v; });
 
     this.touch = Math.max(0, this.touch - o.dt * 5); this.q('.touche').style.opacity = String(Math.min(1, this.touch));
     this.veil = Math.max(0, this.veil - o.dt * 1.8); this.q('.voile').style.opacity = String(Math.min(0.85, this.veil + (me.alive && me.hp < 30 ? 0.22 : 0)));
@@ -97,6 +97,8 @@ export class Hud {
   }
 
   say(title: string, sub: string, side: Side | null, now: number, sec = 3) { const e = this.q('.annonce'); e.className = `annonce vue ${side ?? ''}`; e.children[0].textContent = title; e.children[1].textContent = sub; this.annonceEnd = now + sec; }
+  /** Efface l'annonce et le voile rouge au retour en jeu. */
+  quiet() { this.annonceEnd = 0; this.veil = 0; this.q('.annonce').classList.remove('vue'); }
   hitMark(kill: boolean, head: boolean) { this.touch = kill ? 1.9 : 1; this.q('.touche').style.color = kill ? '#ff5a45' : head ? '#ffb765' : '#fff'; }
   hurt(x: number, z: number, dmg: number, now: number) { this.veil = Math.min(1, this.veil + 0.22 + dmg / 110); const el = document.createElement('i'); this.q('.degats').append(el); this.hits.push({ el, x, z, t: now + 1.4 }); }
   kill(sim: Sim, by: Player, v: Player, head: boolean, me: Player, now: number) {

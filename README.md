@@ -13,7 +13,8 @@ Il faut Node.js et pnpm, déjà présents sur l'ordinateur de développement.
 | Action | Touche |
 | --- | --- |
 | Se déplacer | Z Q S D (W A S D sur un clavier anglais) |
-| Viser, tirer | Souris, clic gauche |
+| Regarder, tirer | Souris, clic gauche |
+| Viser avec zoom | Clic droit maintenu, on peut tirer en même temps |
 | Sauter | Espace |
 | S'accroupir | C ou Ctrl |
 | Marcher sans bruit | Maj |
@@ -25,8 +26,18 @@ Préférez C à Ctrl : dans un navigateur, Ctrl et W ferment l'onglet.
 
 ## Règles
 
+Deux façons de jouer, au choix dans le menu.
+
+**En continu.** À terre, on revient en jeu après 2,5 secondes, à l'abri des regards. Le premier camp à 50 éliminations gagne, ou celui qui mène après dix minutes.
+
+**Par manches.** Une seule vie par manche.
+
 - Une équipe gagne la manche en éliminant l'autre. Si le temps est écoulé (1 min 40), la Vigie gagne.
 - Les camps s'échangent après six manches. La première équipe à sept manches gagne le match.
+
+Dans les deux cas :
+
+- Viser au clic droit rapproche l'image et resserre le tir, mais ralentit la marche.
 - Le tir est précis à l'arrêt, encore plus accroupi, et imprécis en courant ou en sautant.
 - En rafale, l'arme monte toujours selon le même dessin : on apprend à le compenser en tirant la souris vers le bas.
 - Une balle dans la tête suffit. Il en faut trois ou quatre dans le torse, selon la distance.
@@ -40,6 +51,8 @@ Préférez C à Ctrl : dans un navigateur, Ctrl et W ferment l'onglet.
 | `pnpm test` | Teste les déplacements, le tir, les règles et des matchs entiers entre bots |
 | `pnpm bake` | Recalcule la lumière, à refaire dès que la carte change |
 | `node scripts/play.mjs 45 vigie matelot` | Joue avec une vraie souris et un vrai clavier, puis prend des captures (`pnpm dev` doit tourner) |
+| `node scripts/visee.mjs corsaires` | Vérifie le zoom, le tir en visée et le retour en jeu avec une vraie souris |
+| `node scripts/mains.mjs vigie` | Photographie les mains dans toutes les positions |
 | `node scripts/bench.mjs` | Mesure la fluidité sur chaque puce graphique (`pnpm dev` doit tourner) |
 
 - `src/sim` : les règles du jeu, sans aucun affichage. Ce code pourra tourner tel quel sur un serveur pour le jeu à plusieurs.

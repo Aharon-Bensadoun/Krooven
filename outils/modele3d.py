@@ -1,9 +1,9 @@
 """Transforme un dessin en modèle 3D texturé (TRELLIS.2). Usage : python outils/modele3d.py image.png sortie.glb [graine] [triangles] [texture]"""
-import mimetypes, sys, time, uuid; from comfy import *
+import hashlib, mimetypes, sys, time, uuid; from comfy import *
 src, dest = sys.argv[1:3]; seed = int(sys.argv[3]) if len(sys.argv) > 3 else 42; tris = int(sys.argv[4]) if len(sys.argv) > 4 else 60000; tex = int(sys.argv[5]) if len(sys.argv) > 5 else 2048
 
 # L'image va dans le dossier temporaire de ComfyUI, pas dans les fichiers de l'utilisateur
-b, name = uuid.uuid4().hex, 'krooven-' + uuid.uuid4().hex[:8] + '.png'
+b, name = uuid.uuid4().hex, 'krooven-' + hashlib.sha1(open(src, 'rb').read()).hexdigest()[:12] + '.png'   # même dessin, même nom : la forme déjà calculée est réutilisée
 body = b''.join([f'--{b}\r\nContent-Disposition: form-data; name="type"\r\n\r\ntemp\r\n--{b}\r\nContent-Disposition: form-data; name="image"; filename="{name}"\r\nContent-Type: image/png\r\n\r\n'.encode(), open(src, 'rb').read(), f'\r\n--{b}--\r\n'.encode()])
 urllib.request.urlopen(urllib.request.Request(API + '/upload/image', body, {'Content-Type': f'multipart/form-data; boundary={b}'})).read()
 

@@ -29,6 +29,12 @@ export class Player {
   reloadEnd = 0;
   recoil = 0;
   lastShot = -10;
+  /** Visée épaulée, de 0 à 1. */
+  aim = 0;
+  /** Instant où le joueur mort revient en jeu (mode continu). */
+  respawnAt = 0;
+  /** Intouchable jusqu'à cet instant après une réapparition, sauf s'il tire. */
+  safeUntil = 0;
   /** Le tir à vide ne claque qu'une fois par pression. */
   private triggerHeld = false;
   private jumpHeld = false;
@@ -52,7 +58,7 @@ export class Player {
     this.pos = { ...pos }; this.vel = v3();
     this.yaw = yaw; this.pitch = 0; this.crouch = 0; this.hull = false; this.climb = 1; this.grounded = true;
     this.ammo = KR7.mag; this.reserve = KR7.reserve;
-    this.nextFire = 0; this.reloadEnd = 0; this.recoil = 0; this.lastShot = -10; this.stepDist = 0;
+    this.nextFire = 0; this.reloadEnd = 0; this.recoil = 0; this.lastShot = -10; this.stepDist = 0; this.aim = 0; this.safeUntil = 0;
   }
 
   move(level: Level, cmd: Cmd, dt: number, push: Vec3, events: SimEvent[]) {
@@ -67,7 +73,7 @@ export class Player {
     const wl = Math.hypot(wx, wz);
     if (wl > 1e-4) { wx /= wl; wz /= wl; }
     const max = this.hull ? MOVE.crouch : cmd.buttons & Btn.Walk ? MOVE.walk : MOVE.run;
-    const wish = Math.min(wl, 1) * max;
+    const wish = Math.min(wl, 1) * max * (this.hull ? 1 : 1 - (1 - KR7.aimSpeed) * this.aim);
     const v = this.vel;
 
     const jump = (cmd.buttons & Btn.Jump) !== 0;
@@ -137,6 +143,8 @@ export class Player {
     const since = time - this.lastShot;
     if (since > KR7.interval * 1.35) this.recoil = Math.max(0, this.recoil - (9 + this.recoil * 5) * dt);
 
+    const aiming = (cmd.buttons & Btn.Aim) !== 0 && this.reloadEnd === 0;
+    this.aim = clamp(this.aim + (aiming ? dt : -dt * 1.3) / KR7.aimTime, 0, 1);
     const fire = (cmd.buttons & Btn.Fire) !== 0;
     const canReload = this.reloadEnd === 0 && this.ammo < KR7.mag && this.reserve > 0;
     if (canReload && (cmd.buttons & Btn.Reload || (this.ammo === 0 && since > 0.35))) {

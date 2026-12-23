@@ -15,7 +15,7 @@ import { PORT_SALIN } from './sim/map';
 import { clamp, DEG, lerp, wrapAngle } from './sim/math';
 import { Nav } from './sim/nav';
 import type { Player } from './sim/player';
-import { DT, Sim } from './sim/sim';
+import { DT, NONSTOP, Sim } from './sim/sim';
 import type { Cmd, Vec3 } from './sim/types';
 import { KR7, recoilAt, spreadAngle } from './sim/weapon';
 import { SUN } from './world/sky';
@@ -57,13 +57,13 @@ async function boot() {
   let acc = 0, last = performance.now(), clock = 0;
   const deadAt = new Map<number, { t: number; x: number; z: number }>(), kick = new Array<number>(10).fill(0);
   let spec = -1, camY = 0, orbit = 2.2;
-  let viewKickP = 0, viewKickY = 0;
+  let viewKickP = 0, viewKickY = 0, aim = 0;
 
   /** Partie de démonstration derrière le menu. */
   function attract() { return new Sim(level, nav, { difficulty: 'capitaine', side: 'corsaires', humans: [] }); }
 
   function newGame() {
-    sim = new Sim(level, nav, { difficulty: settings.difficulty, side: settings.side, humans: ['Vous'] });
+    sim = new Sim(level, nav, { mode: settings.mode, difficulty: settings.difficulty, side: settings.side, humans: ['Vous'] });
     me = sim.players[0]; prev = sim.players.map(snap); acc = 0;
     hud.reset(); roundReset(); hudEl.hidden = false; announceRound();
   }
@@ -73,6 +73,7 @@ async function boot() {
   }
   function announceRound() {
     const side = sim.sideOf(me.team);
+    if (sim.nonstop) { hud.say('En continu', `Premier camp à ${NONSTOP.winAt} éliminations. À terre, on revient aussitôt.`, side, clock, 3.4); return; }
     hud.say(`Manche ${sim.round}`, side === 'corsaires' ? 'Vous attaquez. Éliminez la Vigie avant la fin du temps.' : 'Vous défendez. Tenez le port ou éliminez les Corsaires.', side, clock, 3.4);
   }
 
@@ -87,10 +88,10 @@ async function boot() {
   input.onLockChange = (locked) => { if (!locked && state === 'jeu') { state = 'pause'; sound.suspend(); if (sim.phase === 'over') finish(); else menu.show('pause'); } else if (locked) sound.resume(); };
   input.onLockFailed = () => { if (state === 'jeu') { state = 'pause'; menu.show('pause'); menu.note('Le navigateur n’a pas laissé le jeu prendre la souris. Attendez une seconde, puis cliquez sur Reprendre.'); } };
   function finish() {
-    const won = sim.score[me.team] > sim.score[me.team === 0 ? 1 : 0];
-    menu.show('fin', `${won ? 'Victoire' : 'Défaite'}, ${sim.score[me.team]} à ${sim.score[me.team === 0 ? 1 : 0]}. Vous : ${me.kills} éliminations, ${me.deaths} morts.`);
+    const mine = sim.score[me.team], other = sim.score[me.team === 0 ? 1 : 0];
+    menu.show('fin', `${mine === other ? 'Égalité' : mine > other ? 'Victoire' : 'Défaite'}, ${sim.score[me.team]} à ${sim.score[me.team === 0 ? 1 : 0]}. Vous : ${me.kills} élimination${me.kills > 1 ? 's' : ''}, ${me.deaths} mort${me.deaths > 1 ? 's' : ''}.`);
   }
-  document.addEventListener('mousedown', () => { if (state === 'jeu' && !me.alive) nextSpec(1); });
+  document.addEventListener('mousedown', () => { if (state === 'jeu' && !me.alive && !sim.nonstop) nextSpec(1); });
   window.addEventListener('beforeunload', (e) => { if (state === 'jeu' && !params.has('test')) e.preventDefault(); });
   window.addEventListener('resize', () => quality.apply());
   function nextSpec(step: number) {
@@ -129,8 +130,15 @@ async function boot() {
         const by = sim.players[e.by], v = sim.players[e.id];
         hud.kill(sim, by, v, e.head, me, clock);
         if (by === me) { hud.hitMark(true, e.head); sound.ui('kill', 0.5); }
-        if (v === me) { spec = by.id; hud.say('À terre', `${by.name}, à ${Math.round(Math.hypot(by.pos.x - v.pos.x, by.pos.z - v.pos.z))} m${e.head ? ', en pleine tête' : ''}`, null, clock, 2.6); killcamEnd = clock + 1.8; }
+        if (v === me) { spec = by.id; hud.say('À terre', `${by.name}, à ${Math.round(Math.hypot(by.pos.x - v.pos.x, by.pos.z - v.pos.z))} m${e.head ? ', en pleine tête' : ''}`, null, clock, 2.6); killcamEnd = clock + (sim.nonstop ? 9 : 1.8); }
         else if (e.id === spec) nextSpec(1);
+        break;
+      }
+      case 'spawn': {
+        const p = sim.players[e.id]; prev[e.id] = snap(p); deadAt.delete(e.id);
+        if (p !== me) break;
+        spec = -1; vm.equip(); input.yaw = me.yaw; input.pitch = 0; camY = me.eyeY; viewKickP = viewKickY = 0; hud.quiet();
+        if (playing) sound.ui('bolt', 0.4);
         break;
       }
       case 'step': if (playing) sound.step(e.id === viewId ? null : e.pos, e.id !== viewId && muffled(e.pos)); break;
@@ -172,7 +180,7 @@ async function boot() {
     quality.frame(dtReal); const dt = Math.min(dtReal, 0.1), t0 = performance.now();
     const playing = state === 'jeu'; clock += dt;
     if (state !== 'pause') {
-      const fast = playing && !me.alive && clock > killcamEnd && input.held('jump') ? 4 : 1;
+      const fast = playing && !me.alive && !sim.nonstop && clock > killcamEnd && input.held('jump') ? 4 : 1;
       acc += dt * fast; let n = 0;
       while (acc >= DT && n++ < 32) { tick(playing); acc -= DT; } if (acc > DT) acc = 0;
       if (!playing && sim.phase === 'over') { sim = attract(); me = sim.players[0]; roundReset(); }
@@ -185,11 +193,14 @@ async function boot() {
   function draw(dt: number, playing: boolean) {
     const a = clamp(acc / DT, 0, 1), inGame = state !== 'accueil', V = viewed(), pv = prev[V.id];
     const first = inGame && me.alive;
-    camera.fov = settings.fov; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    // Visée : on rapproche l'image et on ralentit la souris d'autant
+    aim += ((first ? me.aim : 0) - aim) * (1 - Math.exp(-dt * 26)); if (aim < 0.002) aim = 0;
+    const half = Math.tan((settings.fov * DEG) / 2) / lerp(1, KR7.zoom, aim * aim * (3 - 2 * aim)); input.zoom = half / Math.tan((settings.fov * DEG) / 2);
+    camera.fov = (2 * Math.atan(half)) / DEG; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     if (first) {
       const y = lerp(prev[0].eye, me.eyeY, a);
       camY += clamp(y - camY, -0.4, 0.4) * (1 - Math.exp(-dt * 28)); if (Math.abs(y - camY) > 0.35 || !me.grounded) camY = y; // lisse les marches
-      const r = recoilAt(me.recoil), s = 1 - Math.exp(-dt * 24); viewKickP += (r.pitch * VIEW_KICK - viewKickP) * s; viewKickY += (r.yaw * VIEW_KICK - viewKickY) * s;
+      const r = recoilAt(me.recoil), s = 1 - Math.exp(-dt * lerp(24, 40, aim)), K = lerp(VIEW_KICK, 1, aim); viewKickP += (r.pitch * K - viewKickP) * s; viewKickY += (r.yaw * K - viewKickY) * s; // en visée, le point suit exactement les balles
       camera.position.set(lerp(prev[0].x, me.pos.x, a), camY, lerp(prev[0].z, me.pos.z, a));
       camera.rotation.set(clamp(input.pitch + viewKickP, -1.55, 1.55), input.yaw + viewKickY, 0, 'YXZ');
     } else if (inGame) {
@@ -221,13 +232,13 @@ async function boot() {
     renderer.info.reset(); renderer.clear(); renderer.render(scene, camera);
     if (first) {
       const eye = { x: camera.position.x, y: camera.position.y - 0.1, z: camera.position.z };
-      vm.update({ dt, mx: input.mx / Math.max(dt * 60, 0.3), my: input.my / Math.max(dt * 60, 0.3), speed: me.speed, grounded: me.grounded, crouch: me.crouch, reload: poses[0].reload, aspect: camera.aspect, view: camera.quaternion, ambient: scenery.ambient(eye.x, eye.z, amb), sunlit: level.raycast(eye, SUN, 60) === null });
+      vm.update({ dt, mx: input.mx / Math.max(dt * 60, 0.3), my: input.my / Math.max(dt * 60, 0.3), speed: me.speed, grounded: me.grounded, crouch: me.crouch, aim, reload: poses[0].reload, aspect: camera.aspect, view: camera.quaternion, ambient: scenery.ambient(eye.x, eye.z, amb), sunlit: level.raycast(eye, SUN, 60) === null });
       renderer.clearDepth(); renderer.render(vm.scene, vm.camera);
     }
     input.mx = input.my = 0;
     if (inGame) {
       const px = (Math.tan(spreadAngle(me)) / Math.tan((camera.fov * DEG) / 2)) * (innerHeight / 2);
-      hud.update(sim, me, V, { dt, now: clock, yaw: first ? input.yaw : V.yaw, gap: 3 + Math.min(px, 70), playing: first, fps: settings.fps ? `${Math.round(quality.fps)} images/s, finesse ${Math.round(quality.scale * 100)} %` : null });
+      hud.update(sim, me, V, { dt, now: clock, yaw: first ? input.yaw : V.yaw, gap: 3 + Math.min(px, 70), playing: first && aim < 0.5, fps: settings.fps ? `${Math.round(quality.fps)} images/s, finesse ${Math.round(quality.scale * 100)} %` : null });
       hud.scores(sim, me, playing && input.held('scores'));
       if (playing) sound.setListener(camera.position, camera.rotation.y, dt);
     } else hudEl.hidden = true;
@@ -240,7 +251,7 @@ async function boot() {
 
   if (params.has('test')) {
     // Sonde pour les tests automatiques, absente en jeu normal
-    Object.assign(window, { krooven: { get sim() { return sim; }, get me() { return me; }, get state() { return state; }, input, camera, renderer, quality, stats, scenery, models, level, settings, tick, THREE } });
+    Object.assign(window, { krooven: { get sim() { return sim; }, vm, get me() { return me; }, get state() { return state; }, input, camera, renderer, quality, stats, scenery, models, level, settings, tick, THREE } });
   }
 }
 

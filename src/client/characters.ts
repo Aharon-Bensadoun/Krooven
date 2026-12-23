@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../sim/math';
 import type { Side } from '../sim/types';
-import { frame, joint, rig, RIFLE, type Bone, type Models } from './models';
+import { forearm, frame, joint, rig, RIFLE, type Bone, type Models } from './models';
 import type { Scenery } from './scenery';
 
 const MAX = 10;
@@ -174,7 +174,7 @@ export class Characters {
       }
       joint(this.a, this.b, E.distanceTo(K) * SIZE, K.distanceTo(P) * SIZE, (s > 0 ? this.pole.set(0.7, -0.8, 0.25) : this.pole.set(-0.42, -1, 0.05)).normalize(), this.j);
       const back = this.pole.negate();
-      set(`bras${C}`, frame(this.M, this.a, this.j, back, SIZE)); set(`avantbras${C}`, frame(this.M, this.j, this.b, back, SIZE));
+      set(`bras${C}`, frame(this.M, this.a, this.j, back, SIZE)); set(`avantbras${C}`, forearm(this.M, J, C, this.j, this.b, back, fingers, thumb, SIZE));
       set(`main${C}`, frame(this.M, this.b, this.u.copy(this.b).add(fingers), thumb, SIZE));
     }
 

@@ -38,6 +38,9 @@ export const SKILLS: Record<Difficulty, Skill> = {
 interface Known { pos: Vec3; t: number }
 type Mode = 'route' | 'hold' | 'hunt';
 
+/** Temps pour rejoindre son poste au coup d'envoi du mode continu. */
+const RUSH = 10;
+
 /** Cerveau d'un bot : il ne lit que ce qu'il voit et entend, et rend les mêmes commandes qu'un humain. */
 export class BotBrain {
   private rng: Rng;
@@ -81,14 +84,16 @@ export class BotBrain {
   constructor(seed: number, private skill: Skill) { this.rng = new Rng(seed); }
 
   /** Début de manche : l'équipe donne une zone, le bot choisit sa façon d'y aller. */
-  startRound(sim: Sim, me: Player, zone: Zone, hold: Hold | null) {
+  startRound(sim: Sim, me: Player, zone: Zone, hold: Hold | null, hunting = false) {
     this.visible.clear(); this.known.clear();
     this.target = null; this.noise = null; this.path = null; this.goal = null;
     this.stuckN = 0; this.stuckAt = 0; this.dodgeUntil = 0; this.jumpUntil = 0; this.pauseUntil = 0;
     this.nextLook = sim.time + this.rng.next() * 0.1;
     this.lastIntel = sim.time;
-    if (hold) {
-      this.mode = 'hold'; this.hold = hold; this.holdUntil = Infinity; this.startAt = 0;
+    if (hunting) { this.startAt = 0; this.hunt(sim, me); }
+    else if (hold) {
+      // Sans manches, personne ne garde son poste toute la partie
+      this.mode = 'hold'; this.hold = hold; this.holdUntil = sim.nonstop ? sim.time + RUSH + this.rng.range(4, 14) : Infinity; this.startAt = 0;
       this.setGoal(sim, me, hold.pos);
     } else {
       this.mode = 'route'; this.hold = null;
@@ -281,8 +286,8 @@ export class BotBrain {
     }
     if (this.mode === 'hold') {
       const enemies = sim.aliveCount(me.team === 0 ? 1 : 0), mates = sim.aliveCount(me.team);
-      const late = attacking && sim.phaseEnd - now < 45;
-      if (now > this.holdUntil || late || (!attacking && enemies === 1 && mates >= 3 && this.rng.next() < 0.004)) this.hunt(sim, me);
+      const late = attacking && !sim.nonstop && sim.phaseEnd - now < 45;
+      if (now > this.holdUntil || late || (!sim.nonstop && !attacking && enemies === 1 && mates >= 3 && this.rng.next() < 0.004)) this.hunt(sim, me);
       return;
     }
     if (this.mode === 'hunt' && arrived) this.hunt(sim, me);
@@ -291,7 +296,8 @@ export class BotBrain {
   private hunt(sim: Sim, me: Player) {
     this.mode = 'hunt'; this.hold = null;
     const intel = sim.intel[me.team];
-    if (intel && sim.time - intel.t < 12 && dist2D(intel.pos, me.pos) > 4) { this.setGoal(sim, me, intel.pos); return; }
+    if (intel && sim.time - intel.t < 12 && dist2D(intel.pos, me.pos) > 4 && (!sim.nonstop || this.rng.next() < 0.55)) { // en continu, une partie contourne au lieu de suivre le groupe
+      this.setGoal(sim, me, intel.pos); return; }
     const far = sim.level.map.holds.filter((h) => dist2D(h.pos, me.pos) > 8);
     this.setGoal(sim, me, this.rng.pick(far).pos);
   }

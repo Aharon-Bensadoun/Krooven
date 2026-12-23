@@ -4,13 +4,15 @@ import type { Hold, Zone } from './map';
 import { dist2D, lookDir, Rng, v3 } from './math';
 import type { Nav } from './nav';
 import { Player } from './player';
-import { Btn, type Cmd, type Side, type SimEvent, type TeamId, type Vec3 } from './types';
+import { Btn, type Cmd, type GameMode, type Side, type SimEvent, type TeamId, type Vec3 } from './types';
 import { KR7, recoilAt, spreadAngle } from './weapon';
 
 export const TICK = 64;
 export const DT = 1 / TICK;
 
 export const RULES = { teamSize: 5, freeze: 3, live: 100, end: 4.5, winAt: 7, swapAfter: 6 } as const;
+/** Mode continu : on revient après `respawn` secondes, la première équipe à `winAt` éliminations gagne. */
+export const NONSTOP = { live: 600, winAt: 50, respawn: 2.5, protect: 1.5 } as const;
 
 export type Phase = 'freeze' | 'live' | 'end' | 'over';
 
@@ -22,6 +24,8 @@ export interface SimOptions {
   difficulty: Difficulty;
   /** Camp de l'équipe 0 (celle du joueur) en première mi-temps. */
   side: Side;
+  /** « manches » par défaut. */
+  mode?: GameMode;
   /** Joueurs humains de l'équipe 0. Les bots prennent toutes les autres places. */
   humans: string[];
 }
@@ -54,6 +58,8 @@ export class Sim {
     this.startRound();
   }
 
+  get nonstop() { return this.opts.mode === 'continu'; }
+
   sideOf(team: TeamId): Side {
     const first = team === 0 ? this.opts.side : this.opts.side === 'corsaires' ? 'vigie' : 'corsaires';
     if (!this.swapped) return first;
@@ -75,7 +81,7 @@ export class Sim {
     this.advancePhase();
 
     for (const q of this.players) {
-      if (!q.alive) continue;
+      if (!q.alive) { if (this.nonstop && this.phase === 'live' && this.time >= q.respawnAt) this.respawn(q); continue; }
       const cmd = q.brain ? q.brain.update(this, q, DT) : cmds.get(q.id) ?? { ...IDLE, yaw: q.yaw, pitch: q.pitch };
       q.yaw = cmd.yaw;
       q.pitch = Math.max(-1.55, Math.min(1.55, cmd.pitch));
@@ -85,7 +91,7 @@ export class Sim {
       if (q.updateWeapon(c, this.time, DT, this.events)) this.fire(q);
     }
     this.spreadNoise();
-    if (this.phase === 'live') this.checkElimination();
+    if (this.phase === 'live' && !this.nonstop) this.checkElimination();
   }
 
   /** Écarte doucement deux joueurs qui se chevauchent. */
@@ -104,6 +110,7 @@ export class Sim {
   }
 
   private fire(q: Player) {
+    q.safeUntil = 0;
     const rec = recoilAt(q.recoil);
     const spread = spreadAngle(q);
     q.recoil += 1;
@@ -129,8 +136,8 @@ export class Sim {
     this.hurt(victim, q, dmg, part, to, dir, from);
   }
 
-  private hurt(e: Player, by: Player, dmg: number, part: 'tete' | 'torse' | 'ventre' | 'jambes', pos: Vec3, dir: Vec3, from: Vec3) {
-    if (this.phase === 'end' || this.phase === 'over') return;
+  hurt(e: Player, by: Player, dmg: number, part: 'tete' | 'torse' | 'ventre' | 'jambes', pos: Vec3, dir: Vec3, from: Vec3) {
+    if (this.phase === 'end' || this.phase === 'over' || this.time < e.safeUntil) return;
     const real = Math.min(dmg, e.hp);
     e.hp -= real; by.damage += real;
     e.vel.x *= 0.6; e.vel.z *= 0.6;
@@ -139,6 +146,9 @@ export class Sim {
     e.alive = false; e.deaths++; by.kills++;
     if (part === 'tete') by.headshots++;
     this.events.push({ t: 'kill', id: e.id, by: by.id, head: part === 'tete', dir });
+    if (!this.nonstop) return;
+    e.respawnAt = this.time + NONSTOP.respawn;
+    if (++this.score[by.team] >= NONSTOP.winAt) this.finish();
   }
 
   private spreadNoise() {
@@ -155,17 +165,43 @@ export class Sim {
   private advancePhase() {
     if (this.phase === 'over' || this.time < this.phaseEnd) return;
     if (this.phase === 'freeze') {
-      this.phase = 'live'; this.phaseEnd = this.time + RULES.live;
+      this.phase = 'live'; this.phaseEnd = this.time + (this.nonstop ? NONSTOP.live : RULES.live);
       this.events.push({ t: 'round-live' });
     } else if (this.phase === 'live') {
+      if (this.nonstop) { this.finish(); return; }
       this.endRound(this.sideOf(0) === 'vigie' ? 0 : 1, 'temps'); // la Vigie n'a qu'à tenir
     } else if (this.score[0] >= RULES.winAt || this.score[1] >= RULES.winAt) {
-      this.phase = 'over';
-      this.events.push({ t: 'match-end', winner: this.score[0] > this.score[1] ? 0 : 1 });
+      this.finish();
     } else {
       if (this.round === RULES.swapAfter) { this.swapped = !this.swapped; this.events.push({ t: 'swap' }); }
       this.startRound();
     }
+  }
+
+  private finish() {
+    this.phase = 'over';
+    this.events.push({ t: 'match-end', winner: this.score[0] === this.score[1] ? null : this.score[0] > this.score[1] ? 0 : 1 });
+  }
+
+  /** Remet un joueur en jeu à l'abri : aucun ennemi ne voit l'endroit, et le combat reste à quelques secondes. */
+  private respawn(q: Player) {
+    const { spawns, holds } = this.level.map, side = this.sideOf(q.team);
+    const foes = this.players.filter((o) => o.alive && o.team !== q.team), mates = this.players.filter((o) => o.alive && o.team === q.team);
+    let best: { pos: Vec3; yaw: number } = spawns[side][0], top = -Infinity;
+    for (const s of [...spawns.corsaires, ...spawns.vigie, ...holds.map((h) => ({ pos: h.pos, yaw: Math.atan2(h.pos.x - h.look.x, h.pos.z - h.look.z) }))]) {
+      const eye = v3(s.pos.x, s.pos.y + 1.6, s.pos.z);
+      const near = Math.min(60, ...foes.map((o) => dist2D(o.pos, s.pos)));
+      let score = near < 14 ? near - 60 : -Math.abs(near - 28); // ni dans les pattes de l'ennemi, ni au bout du monde
+      if (foes.some((o) => this.level.clear(o.eye(), eye))) score -= 80;
+      if (mates.some((o) => dist2D(o.pos, s.pos) < 1.2)) score -= 40;
+      else score -= 7 * mates.filter((o) => dist2D(o.pos, s.pos) < 9).length; // on se répartit au lieu de revenir en grappe
+      if (spawns[side].includes(s)) score += 10;
+      score += this.rng.next() * 12;
+      if (score > top) { top = score; best = s; }
+    }
+    q.spawn(best.pos, best.yaw); q.safeUntil = this.time + NONSTOP.protect;
+    q.brain?.startRound(this, q, 'mid', null, true);
+    this.events.push({ t: 'spawn', id: q.id });
   }
 
   private checkElimination() {

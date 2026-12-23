@@ -1,9 +1,10 @@
 import { SKILLS, type Difficulty } from '../sim/bot';
-import type { Side } from '../sim/types';
+import { NONSTOP, RULES } from '../sim/sim';
+import type { GameMode, Side } from '../sim/types';
 import type { QualityMode } from './quality';
 
-export interface Settings { side: Side; difficulty: Difficulty; sens: number; volume: number; fov: number; quality: QualityMode; fps: boolean; plein: boolean }
-const DEFAULTS: Settings = { side: 'vigie', difficulty: 'matelot', sens: 1, volume: 0.7, fov: 74, quality: 'auto', fps: false, plein: true };
+export interface Settings { mode: GameMode; side: Side; difficulty: Difficulty; sens: number; volume: number; fov: number; quality: QualityMode; fps: boolean; plein: boolean }
+const DEFAULTS: Settings = { mode: 'continu', side: 'vigie', difficulty: 'matelot', sens: 1, volume: 0.7, fov: 74, quality: 'auto', fps: false, plein: true };
 const KEY = 'krooven.reglages';
 
 export function loadSettings(): Settings {
@@ -26,16 +27,16 @@ export class Menu {
     const title = mode === 'accueil' ? 'Krooven' : mode === 'pause' ? 'Pause' : 'Terminé';
     r.innerHTML = `<main>
       <h1>${title}</h1>
-      <p class="accroche">${text ?? (mode === 'pause' ? 'La partie vous attend.' : 'Port-Salin, juste après l’orage. Cinq contre cinq, sept manches à gagner.')}</p>
-      ${mode === 'pause' ? '' : `<fieldset><legend>Votre camp</legend><div class="choix">${radio('side', 'corsaires', s.side, 'Corsaires', 'Ils attaquent', 'corsaires')}${radio('side', 'vigie', s.side, 'Vigie', 'Elle tient le port', 'vigie')}</div></fieldset>
+      <p class="accroche">${text ?? (mode === 'pause' ? 'La partie vous attend.' : 'Port-Salin, juste après l’orage. Cinq contre cinq.')}</p>
+      ${mode === 'pause' ? '' : `<fieldset><legend>Partie</legend><div class="choix">${radio('mode', 'continu', s.mode, 'En continu', `Retour rapide, ${NONSTOP.winAt} éliminations`)}${radio('mode', 'manches', s.mode, 'Par manches', `Une vie par manche, ${RULES.winAt} à gagner`)}</div></fieldset>
+      <fieldset><legend>Votre camp</legend><div class="choix">${radio('side', 'corsaires', s.side, 'Corsaires', 'Ils attaquent', 'corsaires')}${radio('side', 'vigie', s.side, 'Vigie', 'Elle tient le port', 'vigie')}</div></fieldset>
       <fieldset><legend>Niveau des bots</legend><div class="choix">${(Object.keys(SKILLS) as Difficulty[]).map((d, i) => radio('difficulty', d, s.difficulty, SKILLS[d].label, ['Pour débuter', 'Normal', 'Difficile', 'Sans pitié'][i])).join('')}</div></fieldset>`}
       <div class="actions">${mode === 'pause' ? '<button class="principal" id="reprendre">Reprendre</button><button id="quitter">Quitter la partie</button>' : `<button class="principal" id="jouer">${mode === 'fin' ? 'Rejouer' : 'Jouer'}</button>`}</div>
       <div class="reglages">${range('sens', 'Souris', 0.2, 4, 0.05, s.sens)}${range('volume', 'Volume', 0, 1, 0.05, s.volume)}${range('fov', 'Champ de vision', 60, 95, 1, s.fov)}
         <label for="quality">Qualité</label><select id="quality">${(['auto', 'basse', 'moyenne', 'haute'] as const).map((q) => `<option value="${q}" ${q === s.quality ? 'selected' : ''}>${{ auto: 'Automatique', basse: 'Basse', moyenne: 'Moyenne', haute: 'Haute' }[q]}</option>`).join('')}</select>
-        <label for="plein">Plein écran</label><input id="plein" type="checkbox" ${ck(s.plein)}><i></i>
-        <label for="fps">Images par seconde</label><input id="fps" type="checkbox" ${ck(s.fps)}></div>
-      <div class="touches"><kbd class="zqsd">Z Q S D</kbd><span>Se déplacer</span><kbd>Clic gauche</kbd><span>Tirer</span><kbd>Espace</kbd><span>Sauter</span><kbd>R</kbd><span>Recharger</span><kbd>C ou Ctrl</kbd><span>S’accroupir</span><kbd>Tab</kbd><span>Scores</span><kbd>Maj</kbd><span>Marcher sans bruit</span><kbd>Échap</kbd><span>Pause</span></div>
-      <p class="note" hidden></p></main>`;
+        <label for="plein">Plein écran</label><div class="cases"><input id="plein" type="checkbox" ${ck(s.plein)}><label for="fps">Images par seconde</label><input id="fps" type="checkbox" ${ck(s.fps)}></div></div>
+      <p class="note" hidden></p></main>
+      <div class="touches"><kbd class="zqsd">Z Q S D</kbd><span>Se déplacer</span><kbd>Clic gauche</kbd><span>Tirer</span><kbd>Clic droit</kbd><span>Viser (zoom)</span><kbd>Espace</kbd><span>Sauter</span><kbd>R</kbd><span>Recharger</span><kbd>C ou Ctrl</kbd><span>S’accroupir</span><kbd>Tab</kbd><span>Scores</span><kbd>Maj</kbd><span>Marcher sans bruit</span><kbd>Échap</kbd><span>Pause</span></div>`;
     r.hidden = false;
     r.querySelector('#jouer')?.addEventListener('click', () => this.onPlay());
     r.querySelector('#reprendre')?.addEventListener('click', () => this.onResume());

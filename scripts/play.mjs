@@ -1,10 +1,11 @@
-// Joue pour de vrai (souris et clavier) et prend des captures. Usage : node scripts/play.mjs [secondes] [camp] [niveau] [gpu]
+// Joue pour de vrai (souris et clavier) et prend des captures. Usage : node scripts/play.mjs [secondes] [camp] [niveau] [gpu] [continu|manches]
+// En continu, le score saute près du but à mi-temps, pour voir aussi la fin de partie.
 import { open } from './lib.mjs';
-const [sec = '40', side = 'vigie', level = 'matelot', gpu] = process.argv.slice(2);
+const [sec = '40', side = 'vigie', level = 'matelot', gpu, mode = 'manches'] = process.argv.slice(2);
 const W = 1600, H = 900;
 const { browser, page, errors, loadMs, gpuName } = await open({ width: W, height: H, gpu });
 await page.check(`input[value=${side}]`, { force: true }); await page.check(`input[value=${level}]`, { force: true });
-await page.click('#jouer'); await page.waitForTimeout(500);
+await page.check(`input[value=${mode}]`, { force: true }); await page.click('#jouer'); await page.waitForTimeout(500);
 const lock = await page.evaluate(() => ({ locked: document.pointerLockElement?.id ?? null, state: krooven.state, side: krooven.sim.sideOf(0) }));
 console.log({ loadMs, gpuName, ...lock });
 
@@ -24,26 +25,29 @@ const read = () => page.evaluate(() => {
     if (k.level.clear(e, h) && (!best || d < best.d)) best = { d, x: h.x, y: h.y, z: h.z };
   }
   const near = s.players.filter((p) => p.team !== me.team && p.alive).sort((a, b) => Math.hypot(a.pos.x - e.x, a.pos.z - e.z) - Math.hypot(b.pos.x - e.x, b.pos.z - e.z))[0];
-  return { phase: s.phase, round: s.round, score: [...s.score], alive: me.alive, hp: me.hp, ammo: me.ammo, pos: { ...me.pos }, eye: e, yaw: k.input.yaw, pitch: k.input.pitch, target: best, goal: near ? { ...near.pos } : null, kills: me.kills, deaths: me.deaths, state: k.state, fps: k.quality.fps, scale: k.quality.scale };
+  return { phase: s.phase, round: s.round, score: [...s.score], alive: me.alive, hp: me.hp, ammo: me.ammo, pos: { ...me.pos }, eye: e, zoom: k.input.zoom, yaw: k.input.yaw, pitch: k.input.pitch, target: best, goal: near ? { ...near.pos } : null, kills: me.kills, deaths: me.deaths, state: k.state, fps: k.quality.fps, scale: k.quality.scale };
 });
 const keys = new Set();
 const key = async (c, on) => { if (on && !keys.has(c)) { keys.add(c); await page.keyboard.down(c); } else if (!on && keys.has(c)) { keys.delete(c); await page.keyboard.up(c); } };
+let aimed = false; const aim = async (on) => { if (on !== aimed) { aimed = on; await (on ? page.mouse.down({ button: 'right' }) : page.mouse.up({ button: 'right' })); } };
 let firing = false; const fire = async (on) => { if (on !== firing) { firing = on; await (on ? page.mouse.down() : page.mouse.up()); } };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const end = Date.now() + Number(sec) * 1000, shots = new Set(), log = []; let n = 0, lastRound = 0, stuck = 0, lastPos = null, strafe = 'KeyD';
+const end = Date.now() + Number(sec) * 1000, shots = new Set(), log = []; let n = 0, lastRound = 0, leap = false, stuck = 0, lastPos = null, strafe = 'KeyD';
 const snap = async (name) => { if (shots.has(name)) return; shots.add(name); await page.screenshot({ path: `captures/jeu-${name}.png` }); };
 while (Date.now() < end) {
   const s = await read(); n++;
   if (s.round !== lastRound) { lastRound = s.round; log.push(`manche ${s.round} score ${s.score} éliminations ${s.kills} morts ${s.deaths} ${s.fps.toFixed(0)} i/s finesse ${s.scale.toFixed(2)}`); }
   if (s.phase === 'over') { await page.waitForTimeout(800); await page.screenshot({ path: 'captures/jeu-fin.png' }); log.push(`FIN ${s.score} état ${s.state}`); break; }
   if (s.phase === 'freeze') { await snap('debut'); }
-  if (!s.alive) { await fire(false); for (const k of ['KeyW', 'KeyA', 'KeyD']) await key(k, false); await snap('mort'); await key('Space', true); await page.waitForTimeout(150); await snap('spectateur'); continue; }
+  if (mode === 'continu' && !leap && Date.now() > end - Number(sec) * 500) { leap = true; log.push(`mi-temps ${s.score} éliminations ${s.kills} morts ${s.deaths} ${s.fps.toFixed(0)} i/s`); await page.evaluate(() => { krooven.sim.score = [44, 44]; }); }
+  if (!s.alive) { await fire(false); await aim(false); for (const k of ['KeyW', 'KeyA', 'KeyD']) await key(k, false); await snap('mort'); await key('Space', true); await page.waitForTimeout(150); await snap('spectateur'); continue; }
   await key('Space', false);
   const g = s.target ?? (s.goal ? { x: s.goal.x, y: s.eye.y, z: s.goal.z } : null); if (!g) { await page.waitForTimeout(60); continue; }
   const dy = wrap(Math.atan2(-(g.x - s.eye.x), -(g.z - s.eye.z)) - s.yaw), dp = Math.atan2(g.y - s.eye.y, Math.hypot(g.x - s.eye.x, g.z - s.eye.z)) - s.pitch;
-  await turn(-dy / 0.0011 * (s.target ? 0.75 : 0.35), -dp / 0.0011 * 0.75);
+  await turn(-dy / 0.0011 / s.zoom * (s.target ? 0.75 : 0.35), -dp / 0.0011 / s.zoom * 0.75);
+  await aim(!!s.target && s.target.d > 9);
   await fire(!!s.target && Math.abs(dy) < 0.05 && s.ammo > 0);
-  if (firing) { await snap('tir'); if (n % 3 === 0) await snap('tir2'); }
+  if (firing) { await snap('tir'); if (aimed && s.zoom < 0.7) await snap('visee'); if (n % 3 === 0) await snap('tir2'); }
   if (s.ammo === 0) await snap('recharge');
   await key('KeyW', !s.target);
   if (lastPos && Math.hypot(s.pos.x - lastPos.x, s.pos.z - lastPos.z) < 0.02 && !s.target && s.phase === 'live') stuck++; else stuck = Math.max(0, stuck - 1);

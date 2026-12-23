@@ -12,6 +12,8 @@ export const KR7 = {
   mult: { tete: 4, torse: 1, ventre: 1.25, jambes: 0.75 },
   /** Perte de dégâts par tranche de 10 m. */
   falloff: 0.97,
+  /** Visée au clic droit : durée pour épauler, vitesse de marche et grossissement. */
+  aimTime: 0.2, aimSpeed: 0.55, zoom: 1.6,
 } as const;
 
 /** Recul cumulé (degrés) à chaque balle : il monte, puis part à gauche, puis à droite. Toujours le même, donc maîtrisable. */
@@ -25,9 +27,10 @@ export function recoilAt(index: number): { pitch: number; yaw: number } {
 }
 
 /** Demi-angle du cône de dispersion, en radians. */
-export function spreadAngle(o: { speed: number; grounded: boolean; crouch: number; recoil: number }): number {
-  let s = 0.16 + Math.min(o.recoil, 12) * 0.022;
-  s += clamp((o.speed - 1.4) / 4, 0, 1) * 2.9;
+export function spreadAngle(o: { speed: number; grounded: boolean; crouch: number; recoil: number; aim?: number }): number {
+  const aim = o.aim ?? 0; // en visée, l'arme est calée contre l'épaule
+  let s = (0.16 + Math.min(o.recoil, 12) * 0.022) * (1 - 0.6 * aim);
+  s += clamp((o.speed - 1.4) / 4, 0, 1) * 2.9 * (1 - 0.45 * aim);
   if (!o.grounded) s += 5;
   else s *= 1 - 0.32 * o.crouch;
   return s * DEG;
