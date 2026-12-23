@@ -13,7 +13,7 @@ vec3 hazeColor(vec3 d) { float s = max(0.0, dot(d, vec3(${SUN.x.toFixed(5)}, ${S
 const FOG_APPLY = /* glsl */ `
 { vec3 toP = vWPos - cameraPosition; float d = length(toP); float f = 1.0 - exp(-d * d * 0.00006 - d * 0.0011); gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor(toP / max(d, 0.001)), f * 0.85); }`;
 
-interface PatchOpts { wet?: boolean; glass?: boolean; instanced?: boolean }
+interface PatchOpts { wet?: boolean; glass?: boolean; instanced?: boolean; skinned?: { value: THREE.Color } }
 
 export class Scenery {
   readonly group = new THREE.Group();
@@ -67,14 +67,16 @@ export class Scenery {
   /** Greffe la lumière précalculée, l'eau et la brume sur un matériau Lambert. */
   patch(m: THREE.MeshLambertMaterial, o: PatchOpts = {}): THREE.MeshLambertMaterial {
     m.fog = false;
-    m.customProgramCacheKey = () => `krooven-${o.wet ? 'w' : ''}${o.glass ? 'g' : ''}${o.instanced ? 'i' : ''}`;
+    m.customProgramCacheKey = () => `krooven-${o.wet ? 'w' : ''}${o.glass ? 'g' : ''}${o.instanced ? 'i' : ''}${o.skinned ? 's' : ''}`;
     m.onBeforeCompile = (s) => {
       s.uniforms.uSky = { value: this.skyEnv.texture };
       s.uniforms.uNoise = { value: this.noise };
+      if (o.skinned) s.uniforms.uAmb = o.skinned;
       s.vertexShader = s.vertexShader
-        .replace('#include <common>', `#include <common>\n${o.instanced ? 'attribute vec3 aAmb;' : 'attribute vec3 bake;'}\nvarying vec3 vBake; varying vec3 vWPos; varying vec3 vWNor;`)
+        .replace('#include <common>', `#include <common>\n${o.instanced ? 'attribute vec3 aAmb;' : o.skinned ? 'uniform vec3 uAmb;' : 'attribute vec3 bake;'}\nvarying vec3 vBake; varying vec3 vWPos; varying vec3 vWNor;`)
         .replace('#include <fog_vertex>', o.instanced
           ? `vWPos = (instanceMatrix * vec4(transformed, 1.0)).xyz; vWNor = normalize(mat3(instanceMatrix) * objectNormal); vBake = aAmb * (0.78 + 0.3 * vWNor.y);`
+          : o.skinned ? 'vWPos = transformed; vWNor = normalize(objectNormal); vBake = uAmb;'
           : `vWPos = transformed; vWNor = objectNormal; vBake = bake * bake * ${SCALE.toFixed(1)};`);
       let f = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform samplerCube uSky; uniform sampler2D uNoise;\nvarying vec3 vBake; varying vec3 vWPos; varying vec3 vWNor;\n${FOG_PARS}`);
       if (o.wet) f = f.replace('#include <map_fragment>', /* glsl */ `
@@ -86,7 +88,9 @@ export class Scenery {
           water = smoothstep(0.535, 0.575, n - (tex.a - 0.75) * 0.07);
           diffuseColor.rgb *= mix(0.62, 0.3, water);
         }`);
-      f = f.replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse = vBake * diffuseColor.rgb;');
+      f = f.replace('#include <aomap_fragment>', o.skinned
+        ? 'vec3 wN = inverseTransformDirection(normal, viewMatrix); reflectedLight.indirectDiffuse = vBake * (0.8 + 0.38 * wN.y) * diffuseColor.rgb;'
+        : 'reflectedLight.indirectDiffuse = vBake * diffuseColor.rgb;');
       let extra = '';
       if (o.wet) extra = /* glsl */ `
         if (flatUp > 0.5) {
@@ -104,6 +108,8 @@ export class Scenery {
         { vec3 V = normalize(cameraPosition - vWPos); vec3 R = reflect(-V, vWNor);
           float F = 0.08 + 0.92 * pow(1.0 - clamp(dot(vWNor, V), 0.0, 1.0), 4.0);
           outgoingLight = vColor.rgb * (max(vColor.r, 0.06) > 1.0 ? 1.0 : 0.5) + textureLod(uSky, R, 1.0).rgb * F * 0.9 * clamp(dot(vBake, vec3(1.2)), 0.15, 1.0); }`;
+      if (o.skinned) extra = /* glsl */ `
+        { float side = clamp(dot(wN, normalize(cameraPosition - vWPos)), 0.0, 1.0); outgoingLight += vBake * (diffuseColor.rgb * 0.6 + 0.12) * pow(1.0 - side, 3.0) * smoothstep(0.0, 0.18, side); }`;
       if (o.instanced) extra = /* glsl */ `
         { vec3 V = normalize(cameraPosition - vWPos); float rim = pow(1.0 - clamp(dot(vWNor, V), 0.0, 1.0), 3.0);
           outgoingLight += vBake * rim * 0.55; }`;

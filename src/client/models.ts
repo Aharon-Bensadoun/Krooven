@@ -85,8 +85,8 @@ export const RIFLE = {
     for (let i = 0; i < 5; i++) { const a = i * 0.1; k.box(i === 4 ? BRASS : STEEL, 0.027, i === 4 ? 0.014 : 0.044, 0.062, 0, y, z, { r: 0.005, rx: a }); y -= 0.036 * Math.cos(a); z -= 0.036 * Math.sin(a) + 0.001; }
     return k.build().translate(0, -0.02, -0.125);
   },
-  /** Version des autres joueurs : tout en un. */
-  full() { return mergeGeometries([RIFLE.body(false), RIFLE.bolt(false), RIFLE.mag(false)])!; },
+  /** L'arme des autres joueurs, tout en un. */
+  full(fin = false) { return mergeGeometries([RIFLE.body(fin), RIFLE.bolt(fin), RIFLE.mag(fin)])!; },
 };
 
 export interface Look { skin: C; coat: C; coatDark: C; pants: C; boots: C; accent: C; glove: C }
@@ -94,38 +94,6 @@ export const LOOKS: Record<Side, Look> = {
   corsaires: { skin: [0.5, 0.29, 0.18], coat: [0.52, 0.2, 0.07], coatDark: [0.16, 0.08, 0.045], pants: [0.17, 0.14, 0.11], boots: [0.06, 0.04, 0.03], accent: [0.85, 0.42, 0.07], glove: [0.13, 0.08, 0.05] },
   vigie:     { skin: [0.52, 0.32, 0.21], coat: [0.045, 0.13, 0.24], coatDark: [0.025, 0.05, 0.085], pants: [0.09, 0.12, 0.16], boots: [0.02, 0.022, 0.026], accent: [0.2, 0.68, 0.72], glove: [0.05, 0.07, 0.09] },
 };
-
-/** Pièces d'un personnage. Les membres vont de y=0 (articulation) à y=1 (extrémité), étirés à la pose. */
-export function bodyParts(side: Side) {
-  const L = LOOKS[side], pirate = side === 'corsaires';
-  const torso = new Kit();
-  torso.box(L.coat, 0.38, 0.36, 0.23, 0, 0.33, 0, { r: 0.08 }).box(L.coat, 0.33, 0.24, 0.2, 0, 0.12, 0, { r: 0.07 });
-  torso.box(L.coatDark, 0.35, 0.27, 0.27, 0, 0.29, 0, { r: 0.05 }); // gilet
-  for (const x of [-0.1, 0, 0.1]) torso.box(L.pants, 0.075, 0.12, 0.05, x, 0.17, -0.135, { r: 0.012 });
-  torso.box(L.accent, 0.4, 0.045, 0.285, 0, 0.4, 0, { r: 0.015 }); // bande de camp, visible de tous les côtés
-  torso.box(L.coatDark, 0.24, 0.26, 0.12, 0, 0.3, 0.17, { r: 0.04 }).box(L.accent, 0.1, 0.05, 0.02, 0, 0.36, 0.232, { r: 0.006 });
-  torso.box(L.coat, 0.18, 0.08, 0.17, 0, 0.51, 0, { r: 0.035 });
-  const hips = new Kit().box(L.pants, 0.32, 0.2, 0.21, 0, 0.0, 0, { r: 0.07 }).box(L.boots, 0.34, 0.045, 0.23, 0, 0.075, 0, { r: 0.015 }).box(BRASS, 0.05, 0.04, 0.02, 0, 0.075, -0.115, { r: 0.006 });
-  for (const x of [-0.16, 0.16]) hips.box(L.boots, 0.06, 0.12, 0.1, x, 0.0, 0.03, { r: 0.015 });
-  // Tête : origine au niveau des yeux
-  const head = new Kit().ball(L.skin, 0.098, 0.128, 0.112, 0, 0.0, 0, 16).box(L.skin, 0.1, 0.09, 0.12, 0, -0.08, -0.02, { r: 0.04 }).tube(L.skin, 0.052, 0.05, 0.12, 0, -0.14, 0.01, 'y');
-  head.box(L.skin, 0.026, 0.04, 0.03, 0, -0.02, -0.112, { r: 0.01 }).box(DARK, 0.028, 0.014, 0.012, -0.036, 0.008, -0.102, { r: 0.005 }).box(DARK, 0.028, 0.014, 0.012, 0.036, 0.008, -0.102, { r: 0.005 });
-  if (pirate) {
-    head.ball(L.accent, 0.106, 0.085, 0.12, 0, 0.062, 0.002, 14).box(L.accent, 0.05, 0.05, 0.05, 0.03, 0.035, 0.125, { r: 0.015 }).box(L.accent, 0.035, 0.15, 0.02, 0.035, -0.04, 0.142, { r: 0.008, rx: 0.2 });
-    head.box([0.05, 0.03, 0.02], 0.108, 0.06, 0.05, 0, -0.095, -0.066, { r: 0.022 });
-  } else {
-    head.ball(L.coatDark, 0.112, 0.09, 0.124, 0, 0.066, 0.002, 14).box(L.accent, 0.215, 0.022, 0.24, 0, 0.052, 0, { r: 0.01 }).box(L.coatDark, 0.05, 0.075, 0.07, -0.105, -0.005, 0.005, { r: 0.02 }).box(L.coatDark, 0.05, 0.075, 0.07, 0.105, -0.005, 0.005, { r: 0.02 });
-    head.box([0.02, 0.05, 0.07], 0.15, 0.05, 0.03, 0, 0.018, -0.105, { r: 0.014 });
-  }
-  const limb = (c: C, r0: number, r1: number) => {
-    const k = new Kit().tube(c, r0, r1, 0.94, 0, 0.5, 0, 'y', 10);
-    return k.ball(c, r0, 0.09, r0, 0, 0.04, 0, 10);
-  };
-  const upperArm = limb(L.coat, 0.062, 0.052), foreArm = limb(L.coat, 0.052, 0.04).ball(L.glove, 0.044, 0.16, 0.05, 0, 1.03, 0, 10);
-  const thigh = limb(L.pants, 0.088, 0.066);
-  const shin = limb(L.pants, 0.066, 0.05).tube(L.boots, 0.062, 0.058, 0.45, 0, 0.8, 0, 'y', 10).box(L.boots, 0.095, 0.17, 0.27, 0, 1.0, -0.055, { r: 0.03 });
-  return { torso: torso.build(), hips: hips.build(), head: head.build(), upperArm: upperArm.build(), foreArm: foreArm.build(), thigh: thigh.build(), shin: shin.build() };
-}
 
 /** Main gantée refermée sur un cylindre, pour la vue à la première personne. */
 export function hand(side: Side, left: boolean): THREE.BufferGeometry {

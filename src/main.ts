@@ -1,7 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { Sound } from './client/audio';
-import { Characters, type Pose } from './client/characters';
+import { Characters, loadModels, type Pose } from './client/characters';
 import { Effects } from './client/effects';
 import { Hud, SIDE_NAME } from './client/hud';
 import { Input } from './client/input';
@@ -36,15 +36,16 @@ async function boot() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
   renderer.autoClear = false; renderer.info.autoReset = false;
 
-  const [level, nav, bake] = await Promise.all([
+  const [level, nav, bake, models] = await Promise.all([
     Level.load(PORT_SALIN), Nav.load(PORT_SALIN),
     fetch('./bake/port-salin.bin').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null),
+    loadModels(settings.quality === 'basse' ? 1 : 4),
     document.fonts.load('400 30px "Saira Stencil One"').catch(() => null),
   ]);
   const quality = new Quality(renderer, settings.quality);
   const scenery = new Scenery(renderer, PORT_SALIN, bake, { shadow: settings.quality === 'basse' ? 2048 : 4096, anisotropy: settings.quality === 'basse' ? 2 : 8 });
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.06, 700);
-  const chars = new Characters(scenery), fx = new Effects(), vm = new Viewmodel(scenery.skyEnv.texture);
+  const chars = new Characters(scenery, models), fx = new Effects(), vm = new Viewmodel(scenery.skyEnv.texture);
   scene.add(scenery.group, chars.group, fx.group);
   const sound = new Sound(), input = new Input(canvas), hud = new Hud(hudEl, PORT_SALIN), menu = new Menu(menuEl, settings);
   sound.volume = settings.volume; input.sens = settings.sens;
@@ -213,7 +214,7 @@ async function boot() {
       q.dead = p.alive ? -1 : d ? sim.time - d.t + acc : 9; if (d) { q.fallX = d.x; q.fallZ = d.z; }
       q.visible = !(first && i === me.id);
     });
-    chars.update(poses, dt, (i) => { const q = poses[i]; if (q.grounded) return q.y; const h = level.raycast({ x: q.x, y: q.y + 0.3, z: q.z }, { x: 0, y: -1, z: 0 }, 6); return h ? q.y + 0.3 - h.t : q.y; });
+    chars.update(poses, dt, (i) => { const q = poses[i]; if (q.grounded) return q.y; const h = level.raycast({ x: q.x, y: q.y + 0.3, z: q.z }, { x: 0, y: -1, z: 0 }, 6); return h ? q.y + 0.3 - h.t : q.y; }, camera.position, { basse: 7, moyenne: 12, auto: 9 + 9 * quality.scale, haute: 22 }[quality.mode]);
     fx.scale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * DEG) / 2)); fx.update(dt, camera); scenery.update(clock);
 
     renderer.info.reset(); renderer.clear(); renderer.render(scene, camera);
@@ -238,7 +239,7 @@ async function boot() {
 
   if (params.has('test')) {
     // Sonde pour les tests automatiques, absente en jeu normal
-    Object.assign(window, { krooven: { get sim() { return sim; }, get me() { return me; }, get state() { return state; }, input, camera, renderer, quality, stats, scenery, level, settings, tick, THREE } });
+    Object.assign(window, { krooven: { get sim() { return sim; }, get me() { return me; }, get state() { return state; }, input, camera, renderer, quality, stats, scenery, models, level, settings, tick, THREE } });
   }
 }
 
