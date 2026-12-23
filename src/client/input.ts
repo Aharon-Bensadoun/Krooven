@@ -1,0 +1,67 @@
+import { clamp } from '../sim/math';
+import { Btn, type Cmd } from '../sim/types';
+
+/** Touches physiques : ZQSD sur un clavier français, WASD ailleurs, sans réglage. */
+const KEYS: Record<string, string> = {
+  KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+  Space: 'jump', ShiftLeft: 'walk', ShiftRight: 'walk', ControlLeft: 'crouch', KeyC: 'crouch', KeyR: 'reload', Tab: 'scores',
+};
+
+export class Input {
+  yaw = 0; pitch = 0;
+  sens = 1;
+  /** Mouvement de souris depuis la dernière image, pour le balancement de l'arme. */
+  mx = 0; my = 0;
+  locked = false;
+  private down = new Set<string>();
+  private fire = false;
+  /** Un clic ou une touche très brefs comptent quand même pour un pas de simulation. */
+  private latch = 0;
+  onLockChange: (locked: boolean) => void = () => {};
+  onLockFailed: () => void = () => {};
+
+  constructor(private el: HTMLElement) {
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === this.el;
+      if (!this.locked) this.release();
+      this.onLockChange(this.locked);
+    });
+    document.addEventListener('pointerlockerror', () => this.onLockFailed());
+    document.addEventListener('mousemove', (e) => {
+      if (!this.locked) return;
+      // Certains navigateurs envoient parfois un saut aberrant au verrouillage de la souris
+      if (Math.abs(e.movementX) > 600 || Math.abs(e.movementY) > 600) return;
+      const k = 0.0011 * this.sens;
+      this.yaw -= e.movementX * k; this.pitch = clamp(this.pitch - e.movementY * k, -1.54, 1.54);
+      this.mx += e.movementX; this.my += e.movementY;
+    });
+    document.addEventListener('mousedown', (e) => { if (this.locked && e.button === 0) { this.fire = true; this.latch |= Btn.Fire; } });
+    document.addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false; });
+    document.addEventListener('contextmenu', (e) => { if (this.locked) e.preventDefault(); });
+    document.addEventListener('keydown', (e) => {
+      const k = KEYS[e.code]; if (!k || !this.locked) return;
+      e.preventDefault(); this.down.add(k);
+      if (k === 'jump') this.latch |= Btn.Jump; if (k === 'reload') this.latch |= Btn.Reload;
+    });
+    document.addEventListener('keyup', (e) => { const k = KEYS[e.code]; if (k) this.down.delete(k); });
+    window.addEventListener('blur', () => this.release());
+  }
+
+  async lock() {
+    try {
+      // Souris brute, sans l'accélération de Windows, quand le navigateur le permet
+      await (this.el.requestPointerLock({ unadjustedMovement: true }) as unknown as Promise<void> | undefined);
+    } catch {
+      try { await (this.el.requestPointerLock() as unknown as Promise<void> | undefined); } catch { this.onLockFailed(); }
+    }
+  }
+  release() { this.down.clear(); this.fire = false; this.latch = 0; }
+  held(k: string) { return this.down.has(k); }
+
+  sample(): Cmd {
+    const d = (k: string) => (this.down.has(k) ? 1 : 0);
+    const buttons = this.latch | (d('jump') && Btn.Jump) | (d('crouch') && Btn.Crouch) | (d('walk') && Btn.Walk) | (d('reload') && Btn.Reload) | (this.fire ? Btn.Fire : 0);
+    this.latch = 0;
+    return { yaw: this.yaw, pitch: this.pitch, fwd: d('fwd') - d('back'), side: d('right') - d('left'), buttons };
+  }
+}
