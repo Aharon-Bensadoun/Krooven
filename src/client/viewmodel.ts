@@ -27,7 +27,7 @@ export class Viewmodel {
   readonly muzzle = new THREE.Vector3();
 
   constructor(env: THREE.Texture) {
-    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35, envMap: env, envMapIntensity: 0.6 });
+    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.3, envMap: env, envMapIntensity: 0.6 });
     this.mag = new THREE.Mesh(RIFLE.mag(), this.mat); this.bolt = new THREE.Mesh(RIFLE.bolt(), this.mat);
     this.gun.add(new THREE.Mesh(RIFLE.body(), this.mat), this.mag, this.bolt);
     this.root.add(this.gun);
@@ -50,9 +50,9 @@ export class Viewmodel {
     for (const g of [this.left, this.right]) { for (const m of g.children) (m as THREE.Mesh).geometry.dispose(); g.clear(); }
     const rough = new THREE.MeshLambertMaterial({ vertexColors: true });
     const hr = new THREE.Mesh(hand(side, false), rough); hr.rotation.x = 0.3; this.right.add(hr);
-    const sr = new THREE.Mesh(sleeve(side), rough); sr.position.set(0.035, -0.015, 0.045); sr.rotation.set(-0.42, 0.3, 0); this.right.add(sr);
+    const sr = new THREE.Mesh(sleeve(side), rough); sr.position.set(0.03, -0.012, 0.045); sr.rotation.set(0.5, 0.22, 0); this.right.add(sr);
     const hl = new THREE.Mesh(hand(side, true), rough); this.left.add(hl);
-    const sl = new THREE.Mesh(sleeve(side), rough); sl.position.set(-0.04, -0.03, 0.045); sl.rotation.set(-0.5, -0.5, 0); this.left.add(sl);
+    const sl = new THREE.Mesh(sleeve(side), rough); sl.position.set(-0.036, -0.03, 0.03); sl.rotation.set(0.72, -0.42, 0); this.left.add(sl);
     this.right.position.set(0, -0.045, 0.03);
   }
 
@@ -77,7 +77,7 @@ export class Viewmodel {
     this.roll *= Math.exp(-dt * 12); this.draw = Math.min(1, this.draw + dt * 2.4); this.boltT = Math.min(1, this.boltT + dt / 0.075);
     const up = 1 - ease(0, 1, this.draw), bx = Math.sin(this.bob) * 0.011 * this.bobAmt, by = -Math.abs(Math.cos(this.bob)) * 0.012 * this.bobAmt + Math.sin(performance.now() * 0.0013) * 0.0014;
 
-    this.root.position.set(0.125 + bx + this.swayX * 0.6 - o.crouch * 0.012, -0.135 + by + this.swayY * 0.5 + this.land - up * 0.22 + o.crouch * 0.008, -0.27 + this.kick * 0.95);
+    this.root.position.set(0.135 + bx + this.swayX * 0.6 - o.crouch * 0.012, -0.165 + by + this.swayY * 0.5 + this.land - up * 0.22 + o.crouch * 0.008, -0.37 + this.kick * 0.95);
     this.root.rotation.set(this.rise * 0.9 + this.swayY * 0.8 - up * 0.9 + this.land * 0.6, this.swayX * 0.9 + 0.012, this.roll + this.swayX * 0.7 + bx * 1.4 - this.bobAmt * 0.015);
 
     // Rechargement : on incline, on retire, on enfonce, on arme la culasse
@@ -95,7 +95,7 @@ export class Viewmodel {
       const L = this.left.position;
       L.x = lerp(L.x, this.mag.position.x - 0.006, grab); L.y = lerp(L.y, -0.115 + this.mag.position.y, grab); L.z = lerp(L.z, -0.14 + this.mag.position.z, grab);
       const slide = ease(0.765, 0.81, r) * (1 - ease(0.82, 0.845, r)); boltZ = slide * 0.075;
-      L.x = lerp(L.x, 0.05, pull); L.y = lerp(L.y, 0.1, pull); L.z = lerp(L.z, -0.045 + boltZ, pull); this.left.rotation.set(pull * 0.5, pull * -0.5, pull * -1.1);
+      L.x = lerp(L.x, -0.045, pull); L.y = lerp(L.y, 0.045, pull); L.z = lerp(L.z, -0.115 + boltZ, pull); this.left.rotation.set(pull * 0.35, 0, pull * 0.25);
     }
     this.bolt.position.z = boltZ;
 
@@ -104,10 +104,11 @@ export class Viewmodel {
     this.lit += ((o.sunlit ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 9));
     this.sun.color.setRGB(...SUN_COLOR); this.sun.intensity = Math.PI * 0.62 * this.lit;
     const q = o.view.clone().invert(); this.sun.position.copy(SUN_DIR).applyQuaternion(q);
-    const f = this.flashT > 0 ? 1.6 : 0;
+    const f = this.flashT > 0 ? 0.32 : 0;
+    const lum = Math.max(o.ambient.r, o.ambient.g, o.ambient.b); if (lum < 0.3) o.ambient.multiplyScalar(0.3 / Math.max(lum, 0.02));
     this.amb.color.setRGB(o.ambient.r + f, o.ambient.g + f * 0.7, o.ambient.b + f * 0.35); this.amb.groundColor.copy(this.amb.color).multiplyScalar(0.45); this.amb.intensity = Math.PI * 1.05;
     this.amb.position.set(0, 1, 0).applyQuaternion(q);
-    this.mat.envMapIntensity = 0.25 + 0.5 * clamp(o.ambient.g * 1.4, 0, 1);
+    this.mat.envMapIntensity = 0.08 + 0.2 * clamp(o.ambient.g * 1.4, 0, 1);
     this.root.updateMatrixWorld(true); this.muzzle.copy(RIFLE.muzzle).applyMatrix4(this.gun.matrixWorld);
   }
 }

@@ -2,8 +2,8 @@ import { SKILLS, type Difficulty } from '../sim/bot';
 import type { Side } from '../sim/types';
 import type { QualityMode } from './quality';
 
-export interface Settings { side: Side; difficulty: Difficulty; sens: number; volume: number; fov: number; quality: QualityMode; fps: boolean }
-const DEFAULTS: Settings = { side: 'vigie', difficulty: 'matelot', sens: 1, volume: 0.7, fov: 74, quality: 'auto', fps: false };
+export interface Settings { side: Side; difficulty: Difficulty; sens: number; volume: number; fov: number; quality: QualityMode; fps: boolean; plein: boolean }
+const DEFAULTS: Settings = { side: 'vigie', difficulty: 'matelot', sens: 1, volume: 0.7, fov: 74, quality: 'auto', fps: false, plein: true };
 const KEY = 'krooven.reglages';
 
 export function loadSettings(): Settings {
@@ -32,6 +32,7 @@ export class Menu {
       <div class="actions">${mode === 'pause' ? '<button class="principal" id="reprendre">Reprendre</button><button id="quitter">Quitter la partie</button>' : `<button class="principal" id="jouer">${mode === 'fin' ? 'Rejouer' : 'Jouer'}</button>`}</div>
       <div class="reglages">${range('sens', 'Souris', 0.2, 4, 0.05, s.sens)}${range('volume', 'Volume', 0, 1, 0.05, s.volume)}${range('fov', 'Champ de vision', 60, 95, 1, s.fov)}
         <label for="quality">Qualité</label><select id="quality">${(['auto', 'basse', 'moyenne', 'haute'] as const).map((q) => `<option value="${q}" ${q === s.quality ? 'selected' : ''}>${{ auto: 'Automatique', basse: 'Basse', moyenne: 'Moyenne', haute: 'Haute' }[q]}</option>`).join('')}</select>
+        <label for="plein">Plein écran</label><input id="plein" type="checkbox" ${ck(s.plein)}><i></i>
         <label for="fps">Images par seconde</label><input id="fps" type="checkbox" ${ck(s.fps)}></div>
       <div class="touches"><kbd class="zqsd">Z Q S D</kbd><span>Se déplacer</span><kbd>Clic gauche</kbd><span>Tirer</span><kbd>Espace</kbd><span>Sauter</span><kbd>R</kbd><span>Recharger</span><kbd>C ou Ctrl</kbd><span>S’accroupir</span><kbd>Tab</kbd><span>Scores</span><kbd>Maj</kbd><span>Marcher sans bruit</span><kbd>Échap</kbd><span>Pause</span></div>
       <p class="note" hidden></p></main>`;
@@ -43,7 +44,7 @@ export class Menu {
     const out = (i: HTMLInputElement) => { (i.nextElementSibling as HTMLOutputElement).value = i.id === 'volume' ? `${Math.round(+i.value * 100)} %` : i.id === 'fov' ? `${i.value}°` : (+i.value).toFixed(2); };
     r.querySelectorAll<HTMLInputElement>('input[type=range]').forEach((i) => { out(i); i.addEventListener('input', () => { (this.s as unknown as Record<string, number>)[i.id] = +i.value; out(i); this.save(); }); });
     r.querySelector<HTMLSelectElement>('#quality')!.addEventListener('change', (e) => { this.s.quality = (e.target as HTMLSelectElement).value as QualityMode; this.save(); });
-    r.querySelector<HTMLInputElement>('#fps')!.addEventListener('change', (e) => { this.s.fps = (e.target as HTMLInputElement).checked; this.save(); });
+    for (const id of ['fps', 'plein'] as const) r.querySelector<HTMLInputElement>(`#${id}`)!.addEventListener('change', (e) => { this.s[id] = (e.target as HTMLInputElement).checked; this.save(); });
     // Affiche les vraies touches du clavier branché
     const kb = (navigator as unknown as { keyboard?: { getLayoutMap(): Promise<Map<string, string>> } }).keyboard;
     kb?.getLayoutMap?.().then((m) => { const e = r.querySelector('.zqsd'); if (e) e.textContent = ['KeyW', 'KeyA', 'KeyS', 'KeyD'].map((k) => (m.get(k) ?? '').toUpperCase()).join(' '); }).catch(() => {});

@@ -55,6 +55,13 @@ export class Input {
       try { await (this.el.requestPointerLock() as unknown as Promise<void> | undefined); } catch { this.onLockFailed(); }
     }
   }
+  /** Plein écran : Ctrl et W ne ferment plus l'onglet, seul Échap rend la main. */
+  async fullscreen() {
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      await (navigator as unknown as { keyboard?: { lock?(k: string[]): Promise<void> } }).keyboard?.lock?.(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyC', 'Space', 'Tab', 'ControlLeft']);
+    } catch { /* refusé par le navigateur : le jeu reste en fenêtre */ }
+  }
   release() { this.down.clear(); this.fire = false; this.latch = 0; }
   held(k: string) { return this.down.has(k); }
 

@@ -77,7 +77,7 @@ async function boot() {
   async function enter(fresh: boolean) {
     await sound.start();
     if (fresh) newGame();
-    state = 'jeu'; menu.hide(); hudEl.hidden = false; await input.lock();
+    state = 'jeu'; menu.hide(); hudEl.hidden = false; await input.lock(); if (settings.plein) await input.fullscreen();
   }
   menu.onPlay = () => void enter(true);
   menu.onResume = () => void enter(false);
@@ -234,7 +234,7 @@ async function boot() {
   // Prépare les programmes graphiques pour éviter un accroc au premier tir
   camera.position.set(-34, 1.7, -22); camera.lookAt(0, 1.6, -21); vm.setSide('vigie');
   renderer.compile(scene, camera); renderer.compile(vm.scene, vm.camera);
-  roundReset(); menu.show('accueil'); requestAnimationFrame(frame);
+  roundReset(); menu.show('accueil'); requestAnimationFrame(frame); void sound.prepare();
 
   if (params.has('test')) {
     // Sonde pour les tests automatiques, absente en jeu normal

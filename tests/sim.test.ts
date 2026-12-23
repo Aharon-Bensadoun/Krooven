@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Level } from '../src/sim/level';
 import { PORT_SALIN } from '../src/sim/map';
@@ -7,6 +8,7 @@ import { MOVE, Player } from '../src/sim/player';
 import { DT, RULES, Sim, TICK } from '../src/sim/sim';
 import { Btn, type Cmd, type SimEvent } from '../src/sim/types';
 import { KR7, recoilAt, spreadAngle } from '../src/sim/weapon';
+import { buildWorld, worldHash } from '../src/world/build';
 
 let level: Level, nav: Nav;
 beforeAll(async () => { level = await Level.load(PORT_SALIN); nav = await Nav.load(PORT_SALIN); }, 30_000);
@@ -163,5 +165,12 @@ describe('manches', () => {
   it('se rejoue à l’identique avec la même graine', () => {
     const trace = () => { const s = make({ seed: 42 }); for (let i = 0; i < TICK * 12; i++) s.step(new Map()); return s.players.map((q) => [q.pos.x, q.pos.z, q.hp]); };
     expect(trace()).toEqual(trace());
+  });
+});
+
+describe('décor', () => {
+  it('a une lumière calculée pour la carte actuelle (sinon : pnpm bake)', () => {
+    const b = readFileSync('public/bake/port-salin.bin');
+    expect(b.readUInt32LE(0)).toBe(worldHash(buildWorld(PORT_SALIN)));
   });
 });

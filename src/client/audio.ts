@@ -2,26 +2,37 @@ import type { Vec3 } from '../sim/types';
 
 type Name = 'shot0' | 'shot1' | 'shot2' | 'far' | 'step0' | 'step1' | 'step2' | 'step3' | 'land' | 'jump' | 'clickA' | 'clickB' | 'bolt' | 'empty' | 'impact' | 'metal' | 'wood' | 'hit' | 'head' | 'kill' | 'hurt' | 'bell' | 'horn' | 'sea' | 'gull' | 'tick';
 
+const RATE = 44100;
+
 /** Tous les sons sont calculés au chargement : aucun fichier à télécharger. */
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode; private wet!: GainNode; private sfx!: GainNode;
   private buf = {} as Record<Name, AudioBuffer>;
+  private reverb!: AudioBuffer;
   private vol = 0.7;
   private ambient: GainNode | null = null;
   private nextGull = 6;
   private listener: Vec3 = { x: 0, y: 0, z: 0 };
 
+  /** Fabrique les sons un par un pendant que le menu est affiché, sans jamais bloquer l'image. */
+  private ready: Promise<void> | null = null;
+  prepare() {
+    return (this.ready ??= (async () => {
+      for (const _ of this.synth()) if (!this.ctx) await new Promise((ok) => setTimeout(ok, 12));
+    })());
+  }
+
   /** À appeler depuis un clic : les navigateurs l'exigent. */
   async start() {
     if (this.ctx) { await this.ctx.resume(); return; }
-    const c = (this.ctx = new AudioContext({ latencyHint: 'interactive' }));
+    const c = (this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: RATE }));
+    await this.prepare();
     this.master = c.createGain(); this.master.gain.value = this.vol;
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.attack.value = 0.002; comp.release.value = 0.16;
     this.master.connect(comp).connect(c.destination);
     this.sfx = c.createGain(); this.sfx.connect(this.master);
-    const rev = c.createConvolver(); rev.buffer = this.impulse(); this.wet = c.createGain(); this.wet.gain.value = 0.32; this.wet.connect(rev).connect(this.master);
-    this.synth();
+    const rev = c.createConvolver(); rev.buffer = this.reverb; this.wet = c.createGain(); this.wet.gain.value = 0.32; this.wet.connect(rev).connect(this.master);
     const sea = c.createBufferSource(); sea.buffer = this.buf.sea; sea.loop = true;
     this.ambient = c.createGain(); this.ambient.gain.value = 0.2; sea.connect(this.ambient).connect(this.master); sea.start();
   }
@@ -84,60 +95,63 @@ export class Sound {
   // --- Synthèse -------------------------------------------------------------
 
   private make(sec: number, f: (t: number, i: number) => number): AudioBuffer {
-    const c = this.ctx!, n = Math.floor(sec * c.sampleRate), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = f(i / c.sampleRate, i);
+    const n = Math.floor(sec * RATE), b = new AudioBuffer({ length: n, sampleRate: RATE, numberOfChannels: 1 }), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = f(i / RATE, i);
     const tail = Math.min(n, 400); for (let i = 0; i < tail; i++) d[n - 1 - i] *= i / tail;
     return b;
   }
   /** Bruit filtré passe-bas (fréquence variable). */
-  private noise() { let y = 0, z = 0; const dt = 1 / this.ctx!.sampleRate; return (hz: number) => { const k = 1 - Math.exp(-2 * Math.PI * hz * dt); y += (Math.random() * 2 - 1 - y) * k; z += (y - z) * k; return z; }; }
+  private noise() { let y = 0, z = 0; const dt = 1 / RATE; return (hz: number) => { const k = 1 - Math.exp(-2 * Math.PI * hz * dt); y += (Math.random() * 2 - 1 - y) * k; z += (y - z) * k; return z; }; }
 
   private impulse() {
-    const c = this.ctx!, n = c.sampleRate * 1.7, b = c.createBuffer(2, n, c.sampleRate);
+    const n = Math.floor(RATE * 1.7), b = new AudioBuffer({ length: n, sampleRate: RATE, numberOfChannels: 2 });
     for (let ch = 0; ch < 2; ch++) {
       const d = b.getChannelData(ch); let y = 0;
-      for (let i = 0; i < n; i++) { const t = i / c.sampleRate; y += (Math.random() * 2 - 1 - y) * (0.5 * Math.exp(-t * 2.4) + 0.05); d[i] = y * Math.exp(-t * 4.2); }
+      for (let i = 0; i < n; i++) { const t = i / RATE; y += (Math.random() * 2 - 1 - y) * (0.5 * Math.exp(-t * 2.4) + 0.05); d[i] = y * Math.exp(-t * 4.2); }
       // Rebonds nets sur les façades
-      for (const [t, g] of [[0.031, 0.5], [0.067, 0.38], [0.118, 0.3], [0.19, 0.2], [0.31, 0.13]]) { const p = Math.floor((t + ch * 0.006) * c.sampleRate); for (let i = 0; i < 90; i++) d[p + i] += (Math.random() * 2 - 1) * g * Math.exp(-i / 24); }
+      for (const [t, g] of [[0.031, 0.5], [0.067, 0.38], [0.118, 0.3], [0.19, 0.2], [0.31, 0.13]]) { const p = Math.floor((t + ch * 0.006) * RATE); for (let i = 0; i < 90; i++) d[p + i] += (Math.random() * 2 - 1) * g * Math.exp(-i / 24); }
     }
     return b;
   }
 
-  private synth() {
+  private *synth(): Generator<void> {
+    this.reverb = this.impulse(); yield;
     const B = this.buf, T = Math.PI * 2;
     for (let k = 0; k < 3; k++) {
       const n1 = this.noise(), n2 = this.noise(), n3 = this.noise(), f = 1 + (k - 1) * 0.04; let ph = 0;
       B[('shot' + k) as Name] = this.make(0.55, (t) => {
-        ph += (T * (52 + 165 * Math.exp(-t * 38)) * f) / this.ctx!.sampleRate;
+        ph += (T * (52 + 165 * Math.exp(-t * 38)) * f) / RATE;
         const crack = (Math.random() * 2 - 1) * Math.exp(-t * 260) * 1.1, body = n1(3400 * Math.exp(-t * 16) + 350) * Math.exp(-t * 21) * 3.4;
         const boom = Math.sin(ph) * Math.exp(-t * 19) * 0.95, tail = n2(900) * Math.exp(-t * 8) * 0.75, mech = t > 0.045 ? n3(6500) * Math.exp(-(t - 0.045) * 130) * 0.7 : 0;
         return Math.tanh((crack + body + boom + tail + mech) * 1.5) * 0.8;
       });
+      yield;
     }
-    { const a = this.noise(), b = this.noise(); B.far = this.make(1.1, (t) => Math.tanh((a(420) * Math.exp(-t * 5) * 5 + b(1300) * Math.exp(-t * 14) * 2) * Math.min(1, t * 90)) * 0.55); }
+    { const a = this.noise(), b = this.noise(); B.far = this.make(1.1, (t) => Math.tanh((a(420) * Math.exp(-t * 5) * 5 + b(1300) * Math.exp(-t * 14) * 2) * Math.min(1, t * 90)) * 0.55); } yield;
     for (let k = 0; k < 4; k++) {
       const a = this.noise(), b = this.noise(), h = 85 + k * 9;
       B[('step' + k) as Name] = this.make(0.2, (t) => (Math.sin(T * h * t) * Math.exp(-t * 48) * 0.5 + a(1500 + k * 260) * Math.exp(-t * 42) * 1.5 + (t > 0.045 ? b(3200) * Math.exp(-(t - 0.045) * 70) * 0.7 : 0)) * Math.min(1, t * 700));
+      yield;
     }
-    { const a = this.noise(); B.land = this.make(0.32, (t) => Math.sin(T * (72 - t * 60) * t) * Math.exp(-t * 20) * 0.8 + a(1100) * Math.exp(-t * 24) * 1.7); }
-    { const a = this.noise(); B.jump = this.make(0.16, (t) => a(1700) * Math.sin(Math.min(1, t / 0.16) * Math.PI) * 0.7); }
+    { const a = this.noise(); B.land = this.make(0.32, (t) => Math.sin(T * (72 - t * 60) * t) * Math.exp(-t * 20) * 0.8 + a(1100) * Math.exp(-t * 24) * 1.7); } yield;
+    { const a = this.noise(); B.jump = this.make(0.16, (t) => a(1700) * Math.sin(Math.min(1, t / 0.16) * Math.PI) * 0.7); } yield;
     const click = (f: number, d: number, g: number) => { const a = this.noise(); return (t: number) => (t < 0 ? 0 : (Math.sin(T * f * t) * 0.35 + Math.sin(T * f * 2.71 * t) * 0.2 + a(7000) * 1.1) * Math.exp(-t * d) * g); };
-    { const a = click(940, 95, 0.9), b = click(620, 60, 0.7); B.clickA = this.make(0.3, (t) => a(t) + b(t - 0.07)); }
-    { const a = click(760, 70, 1), b = click(1350, 110, 0.9); B.clickB = this.make(0.3, (t) => a(t) + b(t - 0.035)); }
-    { const a = click(1150, 80, 0.8), b = click(820, 55, 1), n = this.noise(); B.bolt = this.make(0.42, (t) => a(t) + b(t - 0.17) + (t < 0.17 ? n(3000) * 0.3 : 0)); }
-    { const a = click(1700, 170, 0.8); B.empty = this.make(0.1, a); }
-    { const a = this.noise(); B.impact = this.make(0.25, (t) => a(2600 * Math.exp(-t * 20) + 500) * Math.exp(-t * 34) * 2.6); }
-    { const a = this.noise(); B.metal = this.make(0.5, (t) => (Math.sin(T * 1870 * t) * 0.3 + Math.sin(T * 2930 * t) * 0.2 + Math.sin(T * 4410 * t) * 0.12) * Math.exp(-t * 15) + a(6000) * Math.exp(-t * 80) * 1.2); }
-    { const a = this.noise(); B.wood = this.make(0.22, (t) => Math.sin(T * 310 * t) * Math.exp(-t * 42) * 0.7 + a(1900) * Math.exp(-t * 48) * 1.6); }
-    { const a = this.noise(); B.hit = this.make(0.09, (t) => (Math.sin(T * 1250 * t) * 0.4 + a(5000) * 0.9) * Math.exp(-t * 65)); }
-    B.head = this.make(0.5, (t) => (Math.sin(T * 2093 * t) * 0.5 + Math.sin(T * 3136 * t) * 0.3 + Math.sin(T * 5274 * t) * 0.14) * Math.exp(-t * 13));
-    B.kill = this.make(0.5, (t) => (Math.sin(T * 523 * t) * Math.exp(-t * 11) + (t > 0.07 ? Math.sin(T * 784 * (t - 0.07)) * Math.exp(-(t - 0.07) * 9) : 0)) * 0.42);
-    { const a = this.noise(); B.hurt = this.make(0.26, (t) => Math.sin(T * (130 - t * 160) * t) * Math.exp(-t * 17) * 0.9 + a(800) * Math.exp(-t * 20) * 1.6); }
+    { const a = click(940, 95, 0.9), b = click(620, 60, 0.7); B.clickA = this.make(0.3, (t) => a(t) + b(t - 0.07)); } yield;
+    { const a = click(760, 70, 1), b = click(1350, 110, 0.9); B.clickB = this.make(0.3, (t) => a(t) + b(t - 0.035)); } yield;
+    { const a = click(1150, 80, 0.8), b = click(820, 55, 1), n = this.noise(); B.bolt = this.make(0.42, (t) => a(t) + b(t - 0.17) + (t < 0.17 ? n(3000) * 0.3 : 0)); } yield;
+    { const a = click(1700, 170, 0.8); B.empty = this.make(0.1, a); } yield;
+    { const a = this.noise(); B.impact = this.make(0.25, (t) => a(2600 * Math.exp(-t * 20) + 500) * Math.exp(-t * 34) * 2.6); } yield;
+    { const a = this.noise(); B.metal = this.make(0.5, (t) => (Math.sin(T * 1870 * t) * 0.3 + Math.sin(T * 2930 * t) * 0.2 + Math.sin(T * 4410 * t) * 0.12) * Math.exp(-t * 15) + a(6000) * Math.exp(-t * 80) * 1.2); } yield;
+    { const a = this.noise(); B.wood = this.make(0.22, (t) => Math.sin(T * 310 * t) * Math.exp(-t * 42) * 0.7 + a(1900) * Math.exp(-t * 48) * 1.6); } yield;
+    { const a = this.noise(); B.hit = this.make(0.09, (t) => (Math.sin(T * 1250 * t) * 0.4 + a(5000) * 0.9) * Math.exp(-t * 65)); } yield;
+    B.head = this.make(0.5, (t) => (Math.sin(T * 2093 * t) * 0.5 + Math.sin(T * 3136 * t) * 0.3 + Math.sin(T * 5274 * t) * 0.14) * Math.exp(-t * 13)); yield;
+    B.kill = this.make(0.5, (t) => (Math.sin(T * 523 * t) * Math.exp(-t * 11) + (t > 0.07 ? Math.sin(T * 784 * (t - 0.07)) * Math.exp(-(t - 0.07) * 9) : 0)) * 0.42); yield;
+    { const a = this.noise(); B.hurt = this.make(0.26, (t) => Math.sin(T * (130 - t * 160) * t) * Math.exp(-t * 17) * 0.9 + a(800) * Math.exp(-t * 20) * 1.6); } yield;
     // Cloche de quart et corne de brume
-    B.bell = this.make(3, (t) => ([[1, 0.5, 1.5], [2.0, 0.34, 2.1], [2.41, 0.26, 2.9], [3.01, 0.2, 3.6], [4.16, 0.14, 5], [5.43, 0.1, 7]] as const).reduce((s, [m, g, d]) => s + Math.sin(T * 622 * m * t) * g * Math.exp(-t * d), 0) * Math.min(1, t * 900) * 0.7);
-    { const a = this.noise(); B.horn = this.make(2.4, (t) => { const e = Math.min(1, t * 5) * Math.min(1, (2.4 - t) * 2); let s = 0; for (let h = 1; h < 9; h++) s += (Math.sin(T * 98 * h * t) + Math.sin(T * 98.8 * h * t)) / (h * 1.25); return (s * 0.2 + a(500) * 0.3) * e; }); }
-    { const a = this.noise(), b = this.noise(); const L = 12; B.sea = this.make(L, (t) => { const w = (p: number, k: number) => 0.5 - 0.5 * Math.cos((T * k * t) / L + p); return a(480) * (0.8 + 2.6 * w(0, 2) ** 2) + b(2600) * (0.12 + 0.75 * w(0.6, 2) ** 3 + 0.4 * w(2, 3) ** 3); }); }
-    { let ph = 0; B.gull = this.make(1.6, (t) => { let s = 0; for (const [t0, d] of [[0, 0.42], [0.5, 0.34], [0.92, 0.3], [1.28, 0.26]]) { const u = (t - t0) / d; if (u > 0 && u < 1) { ph += (T * (1150 + 750 * Math.sin(u * Math.PI) - 250 * u)) / this.ctx!.sampleRate; s = (Math.sin(ph) + Math.sin(ph * 2) * 0.45 + Math.sin(ph * 3) * 0.2) * Math.sin(u * Math.PI) ** 0.7; } } return s * 0.3; }); }
-    { const a = click(1500, 120, 0.5); B.tick = this.make(0.08, a); }
+    B.bell = this.make(3, (t) => ([[1, 0.5, 1.5], [2.0, 0.34, 2.1], [2.41, 0.26, 2.9], [3.01, 0.2, 3.6], [4.16, 0.14, 5], [5.43, 0.1, 7]] as const).reduce((s, [m, g, d]) => s + Math.sin(T * 622 * m * t) * g * Math.exp(-t * d), 0) * Math.min(1, t * 900) * 0.7); yield;
+    { const a = this.noise(); B.horn = this.make(2.4, (t) => { const e = Math.min(1, t * 5) * Math.min(1, (2.4 - t) * 2); let s = 0; for (let h = 1; h < 9; h++) s += (Math.sin(T * 98 * h * t) + Math.sin(T * 98.8 * h * t)) / (h * 1.25); return (s * 0.2 + a(500) * 0.3) * e; }); } yield;
+    { const a = this.noise(), b = this.noise(); const L = 12; B.sea = this.make(L, (t) => { const w = (p: number, k: number) => 0.5 - 0.5 * Math.cos((T * k * t) / L + p); return a(480) * (0.8 + 2.6 * w(0, 2) ** 2) + b(2600) * (0.12 + 0.75 * w(0.6, 2) ** 3 + 0.4 * w(2, 3) ** 3); }); } yield;
+    { let ph = 0; B.gull = this.make(1.6, (t) => { let s = 0; for (const [t0, d] of [[0, 0.42], [0.5, 0.34], [0.92, 0.3], [1.28, 0.26]]) { const u = (t - t0) / d; if (u > 0 && u < 1) { ph += (T * (1150 + 750 * Math.sin(u * Math.PI) - 250 * u)) / RATE; s = (Math.sin(ph) + Math.sin(ph * 2) * 0.45 + Math.sin(ph * 3) * 0.2) * Math.sin(u * Math.PI) ** 0.7; } } return s * 0.3; }); } yield;
+    { const a = click(1500, 120, 0.5); B.tick = this.make(0.08, a); } yield;
   }
 }

@@ -33,7 +33,7 @@ export class Effects {
     this.pts.frustumCulled = false; this.pts.renderOrder = 12;
 
     const hole = spot((c, s) => {
-      const h = s / 2, g2 = c.createRadialGradient(h, h, 0, h, h, h); g2.addColorStop(0, 'rgba(8,7,6,1)'); g2.addColorStop(0.2, 'rgba(14,12,10,.95)'); g2.addColorStop(0.3, 'rgba(190,175,150,.5)'); g2.addColorStop(0.55, 'rgba(120,110,95,.22)'); g2.addColorStop(1, 'rgba(0,0,0,0)');
+      const h = s / 2, g2 = c.createRadialGradient(h, h, 0, h, h, h); g2.addColorStop(0, 'rgba(8,7,6,1)'); g2.addColorStop(0.2, 'rgba(14,12,10,.95)'); g2.addColorStop(0.3, 'rgba(48,42,36,.6)'); g2.addColorStop(0.55, 'rgba(40,36,32,.22)'); g2.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g2; c.fillRect(0, 0, s, s); c.strokeStyle = 'rgba(15,12,10,.6)';
       for (let i = 0; i < 6; i++) { const a = i * 1.1; c.beginPath(); c.moveTo(h + Math.cos(a) * 6, h + Math.sin(a) * 6); c.lineTo(h + Math.cos(a + 0.2) * (12 + (i % 3) * 5), h + Math.sin(a + 0.2) * (12 + (i % 3) * 5)); c.stroke(); }
     });
@@ -59,7 +59,7 @@ export class Effects {
 
   impact(p: Vec3, n: Vec3, mat: string, dim: number) {
     this.a.set(n.x, n.y, n.z); this.q.setFromUnitVectors(this.b.set(0, 0, 1), this.a);
-    const s = METAL.has(mat) ? 0.085 : 0.13 + Math.random() * 0.05;
+    const s = METAL.has(mat) ? 0.07 : 0.09 + Math.random() * 0.035;
     this.M.compose(this.b.set(p.x + n.x * 0.006, p.y + n.y * 0.006, p.z + n.z * 0.006), this.q, this.c.set(s, s, s));
     this.decals.setMatrixAt(this.dn % N_DECAL, this.M); this.dn++; this.decals.count = Math.min(this.dn, N_DECAL); this.decals.instanceMatrix.needsUpdate = true;
     const c = (DUST[mat] ?? [0.6, 0.55, 0.47]).map((v) => v * (0.55 + dim * 0.6));

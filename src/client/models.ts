@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Side } from '../sim/types';
 
 type C = readonly [number, number, number];
 
-/** Assemble des formes simples et colorées en une seule géométrie. */
+/**
+ * Assemble des formes simples et colorées en une seule géométrie.
+ * « fin » : pour l'arme tenue devant les yeux. Sinon, version légère : dix personnages sont dessinés à la fois.
+ */
 export class Kit {
+  constructor(private fin = false) {}
   private parts: THREE.BufferGeometry[] = [];
   private add(g: THREE.BufferGeometry, c: C) {
     const q = g.index ? g.toNonIndexed() : g;
@@ -20,31 +24,32 @@ export class Kit {
   /** Boîte arrondie centrée en (x, y, z). */
   box(c: C, w: number, h: number, d: number, x = 0, y = 0, z = 0, o: { r?: number; rx?: number; ry?: number; rz?: number } = {}) {
     const r = Math.min(o.r ?? 0.012, w / 2.01, h / 2.01, d / 2.01);
-    const g = new RoundedBoxGeometry(w, h, d, 2, r);
+    const g = this.fin ? new RoundedBoxGeometry(w, h, d, 2, r) : r < 0.013 || Math.max(w, h, d) < 0.07 ? new THREE.BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, 1, r);
     if (o.rx) g.rotateX(o.rx); if (o.ry) g.rotateY(o.ry); if (o.rz) g.rotateZ(o.rz);
     return this.add(g.translate(x, y, z), c);
   }
   /** Cylindre d'axe Z (canon) ou Y. */
   tube(c: C, r0: number, r1: number, len: number, x = 0, y = 0, z = 0, axis: 'y' | 'z' = 'z', seg = 12, rx = 0) {
-    const g = new THREE.CylinderGeometry(r1, r0, len, seg);
+    const g = new THREE.CylinderGeometry(r1, r0, len, this.fin ? seg : Math.min(seg, 8));
     if (axis === 'z') g.rotateX(-Math.PI / 2);
     if (rx) g.rotateX(rx);
     return this.add(g.translate(x, y, z), c);
   }
   ball(c: C, rx: number, ry: number, rz: number, x = 0, y = 0, z = 0, seg = 12) {
+    if (!this.fin) seg = Math.min(seg, 12);
     return this.add(new THREE.SphereGeometry(1, seg, Math.round(seg * 0.75)).scale(rx, ry, rz).translate(x, y, z), c);
   }
-  build() { const g = mergeGeometries(this.parts)!; g.computeBoundingSphere(); return g; }
+  build() { const g = mergeVertices(mergeGeometries(this.parts)!, 1e-5); g.computeBoundingSphere(); return g; }
 }
 
-const STEEL: C = [0.075, 0.08, 0.09], DARK: C = [0.03, 0.032, 0.036], OLIVE_WOOD: C = [0.36, 0.17, 0.06], BRASS: C = [0.62, 0.38, 0.1];
+const STEEL: C = [0.05, 0.055, 0.064], DARK: C = [0.02, 0.022, 0.026], OLIVE_WOOD: C = [0.36, 0.17, 0.06], BRASS: C = [0.62, 0.38, 0.1];
 
 /** Le KR-7 : acier bruni, bois d'olivier, laiton. Bouche vers -Z, origine en haut de la poignée. */
 export const RIFLE = {
   muzzle: new THREE.Vector3(0, 0.038, -0.62),
   eject: new THREE.Vector3(0.03, 0.05, -0.08),
-  body(): THREE.BufferGeometry {
-    const k = new Kit();
+  body(fin = true): THREE.BufferGeometry {
+    const k = new Kit(fin);
     k.box(STEEL, 0.044, 0.07, 0.29, 0, 0.03, -0.07, { r: 0.008 });
     k.box(DARK, 0.047, 0.026, 0.085, 0.001, 0.046, -0.09, { r: 0.004 });
     k.box(STEEL, 0.026, 0.014, 0.3, 0, 0.071, -0.09, { r: 0.003 });
@@ -74,14 +79,14 @@ export const RIFLE = {
     k.box(BRASS, 0.002, 0.014, 0.05, -0.0225, 0.02, -0.02, { r: 0.0008 });
     return k.build();
   },
-  bolt: () => new Kit().box(STEEL, 0.03, 0.012, 0.014, 0.034, 0.05, -0.05, { r: 0.004 }).ball(BRASS, 0.009, 0.009, 0.009, 0.052, 0.05, -0.05).build(),
-  mag(): THREE.BufferGeometry {
-    const k = new Kit(); let y = 0, z = 0;
+  bolt: (fin = true) => new Kit(fin).box(STEEL, 0.03, 0.012, 0.014, -0.034, 0.05, -0.12, { r: 0.004 }).ball(BRASS, 0.009, 0.009, 0.009, -0.052, 0.05, -0.12).build(),
+  mag(fin = true): THREE.BufferGeometry {
+    const k = new Kit(fin); let y = 0, z = 0;
     for (let i = 0; i < 5; i++) { const a = i * 0.1; k.box(i === 4 ? BRASS : STEEL, 0.027, i === 4 ? 0.014 : 0.044, 0.062, 0, y, z, { r: 0.005, rx: a }); y -= 0.036 * Math.cos(a); z -= 0.036 * Math.sin(a) + 0.001; }
     return k.build().translate(0, -0.02, -0.125);
   },
   /** Version des autres joueurs : tout en un. */
-  full() { return mergeGeometries([RIFLE.body(), RIFLE.bolt(), RIFLE.mag()])!; },
+  full() { return mergeGeometries([RIFLE.body(false), RIFLE.bolt(false), RIFLE.mag(false)])!; },
 };
 
 export interface Look { skin: C; coat: C; coatDark: C; pants: C; boots: C; accent: C; glove: C }
@@ -124,7 +129,7 @@ export function bodyParts(side: Side) {
 
 /** Main gantée refermée sur un cylindre, pour la vue à la première personne. */
 export function hand(side: Side, left: boolean): THREE.BufferGeometry {
-  const L = LOOKS[side], s = left ? -1 : 1, k = new Kit();
+  const L = LOOKS[side], s = left ? -1 : 1, k = new Kit(true);
   k.box(L.glove, 0.034, 0.078, 0.088, 0.036 * s, -0.004, 0, { r: 0.015 });
   for (let i = 0; i < 4; i++) {
     const z = -0.034 + i * 0.0225;
@@ -136,5 +141,5 @@ export function hand(side: Side, left: boolean): THREE.BufferGeometry {
 }
 export const sleeve = (side: Side) => {
   const L = LOOKS[side];
-  return new Kit().tube(L.coat, 0.075, 0.044, 0.42, 0, 0, 0.21, 'z', 14).tube(L.accent, 0.049, 0.049, 0.025, 0, 0, 0.035, 'z', 14).tube(L.glove, 0.04, 0.036, 0.05, 0, 0, -0.01, 'z', 12).build();
+  return new Kit(true).tube(L.coat, 0.075, 0.044, 0.42, 0, 0, 0.21, 'z', 14).tube(L.accent, 0.049, 0.049, 0.025, 0, 0, 0.035, 'z', 14).tube(L.glove, 0.04, 0.036, 0.05, 0, 0, -0.01, 'z', 12).build();
 };

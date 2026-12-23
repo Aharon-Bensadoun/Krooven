@@ -40,10 +40,10 @@ export class Hud {
 
   private drawMap() {
     const c = document.createElement('canvas'); c.width = 380; c.height = 256; const x = c.getContext('2d')!;
-    x.fillStyle = 'rgba(245,236,220,.2)'; x.fillRect(...this.xy(-44, -28), 88 * this.k, 56 * this.k);
+    x.fillStyle = 'rgba(245,236,220,.42)'; x.fillRect(...this.xy(-44, -28), 88 * this.k, 56 * this.k);
     for (const s of this.map.solids) {
       if (s.kind === 'invisible' || s.mat === 'sol' || s.y0 > 2 || s.x0 < -44.1 || s.x1 > 44.1 || s.z0 > 27.9) continue;
-      const h = s.y1; x.fillStyle = s.kind === 'house' ? 'rgba(13,24,32,.95)' : h > 1.3 ? 'rgba(13,24,32,.72)' : s.mat === 'quai' ? 'rgba(245,236,220,.2)' : 'rgba(13,24,32,.42)';
+      const h = s.y1; x.fillStyle = s.kind === 'house' ? 'rgba(13,24,32,.95)' : h > 1.3 ? 'rgba(13,24,32,.7)' : s.mat === 'quai' ? 'rgba(245,236,220,.16)' : 'rgba(13,24,32,.36)';
       const [a, b] = this.xy(s.x0, s.z0); x.fillRect(a, b, (s.x1 - s.x0) * this.k, (s.z1 - s.z0) * this.k);
     }
     x.font = '400 30px "Saira Stencil One", Impact'; x.fillStyle = 'rgba(255,183,101,.95)'; x.textAlign = 'center'; x.textBaseline = 'middle';
