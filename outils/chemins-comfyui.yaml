@@ -1,0 +1,4 @@
+krooven_3d:
+    base_path: D:/ComfyModels/
+    clip_vision: clip_vision/
+    background_removal: background_removal/

@@ -3,3 +3,4 @@ dist/
 *.log
 captures/
 .vite/
+__pycache__/
