@@ -15,19 +15,19 @@ def charge(nom):
 def articulations(o, nom):
     """Avant = -Y dans Blender. Côté D = main droite du personnage = -x vu de face caméra (x négatif)."""
     R = json.load(open('outils/reperes.json'))[nom]; J = {}
-    for k, (x, z) in R.items():
+    for k, (x, z, *prof) in R.items():   # une troisième valeur impose la profondeur
         for c, s in ((('G', 1), ('D', -1)) if x else (('', 0),)):
             r = 0.045 if x else 0.07
             near = [p.co for p in o.data.vertices if abs(p.co.x - s * x) < r and abs(p.co.z - z) < 0.03]
             ys = sorted(p.y for p in near); n = len(ys)
             y = (ys[int(n * 0.03)] + ys[int(n * 0.97)]) / 2 if n else 0
-            J[k + c] = Vector((s * x, y, z))
+            J[k + c] = Vector((s * x, prof[0] if prof else y, z))
     return J
 if __name__ == '__main__':
     for nom in sys.argv[sys.argv.index('--') + 1:]:
         o = charge(nom); J = articulations(o, nom); sc = bpy.context.scene
-        sc.render.engine = 'BLENDER_WORKBENCH'; sc.display.shading.color_type = 'TEXTURE'; sc.display.shading.light = 'STUDIO'; sc.render.resolution_x = 700; sc.render.resolution_y = 1000
-        c = bpy.data.objects.new('c', bpy.data.cameras.new('c')); c.data.type = 'ORTHO'; c.data.ortho_scale = 1.9; sc.collection.objects.link(c); sc.camera = c
+        sc.render.engine = 'BLENDER_WORKBENCH'; sc.display.shading.color_type = 'TEXTURE'; sc.display.shading.light = 'STUDIO'; sc.render.resolution_x = 1000; sc.render.resolution_y = 1000
+        c = bpy.data.objects.new('c', bpy.data.cameras.new('c')); c.data.type = 'ORTHO'; c.data.ortho_scale = 2.0; sc.collection.objects.link(c); sc.camera = c
         for i, (pos, rot) in enumerate((((0, -5, 0.9), (1.5708, 0, 0)), ((5, 0, 0.9), (1.5708, 0, 1.5708)))):
             c.location = pos; c.rotation_euler = rot; sc.render.filepath = os.path.abspath(f'captures/3d/{nom}-rep{i}.png'); bpy.ops.render.render(write_still=True)
         json.dump({k: list(v) for k, v in J.items()}, open(f'captures/3d/{nom}-art.json', 'w')); print('ART', nom, {k: [round(a, 3) for a in v] for k, v in J.items()})

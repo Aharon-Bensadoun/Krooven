@@ -1,0 +1,12 @@
+"""Redessine les personnages bras écartés, pour que la 3D voie tout le corps. PYTHONPATH=outils python outils/pose_t.py corsaire:5 vigie:6 ..."""
+from comfy import *
+POSE = ('Character model sheet for 3D rigging: full body front view of a single adult character standing in a strict T-pose, both arms stretched out horizontally straight to the sides at shoulder height, perfectly symmetrical, palms facing down, fingers straight and slightly spread, '
+        'legs straight and feet apart, nothing hanging near the arms, entire figure visible from head to boots and from fingertips to fingertips, centered, plain light grey studio background, soft even frontal lighting without harsh shadows, no weapon, no text.')
+WHO = {
+  'corsaire': 'A modern Mediterranean corsair raider: athletic man, stern determined rugged face with realistic facial proportions, narrow focused brown eyes, short trimmed dark beard, plain orange cloth headscarf wrapped tightly around the skull following the shape of the head and knotted at the back, forehead and dark hairline visible below the cloth, no brim, no visor, no cap; dark rust-brown leather jacket open in front with sleeves rolled up to the elbow and cream cuffs, navy and cream striped sailor shirt with a high crew neck, one brown leather strap across the chest, saffron sash at the waist, brown belt with silver buckle, loose olive brown cargo trousers, tall dark brown leather boots, dark brown full gloves.',
+  'vigie': 'A harbour defence officer: athletic woman, calm determined face with realistic facial proportions, narrow focused eyes, bare face without glasses, hair completely hidden under the helmet, navy blue tactical helmet with a wide teal stripe and chin strap, navy blue combat jacket with sleeves rolled up to the elbow, medium grey plate carrier with ammunition pouches in front, teal shoulder patches, teal scarf wrapped around the neck, grey belt with silver buckle, loose baggy slate blue cargo combat trousers with thigh pockets and dark grey knee pads, dark grey boots, dark grey full gloves.',
+}
+STYLE = 'Stylized AAA hero shooter character design, hand-painted textures, bold clean smooth shapes, heroic adult proportions, strong readable silhouette, crisp bright colour blocks, 3D game render.'
+jobs = [(f'{w}-t{n}', post(z_image(f'{POSE} {WHO[w]} {STYLE}', int(n), 1280, 1280))) for w, n in (a.split(':') for a in sys.argv[1:])]
+for name, pid in jobs:
+    out = wait(pid); fetch(next(v['images'][0] for v in out.values() if 'images' in v), f'captures/concepts/{name}.png'); print(name, flush=True)

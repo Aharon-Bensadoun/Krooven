@@ -3,7 +3,7 @@ import { open } from './lib.mjs';
 const { browser, page, errors } = await open({ width: 1200, height: 675 });
 await page.check(`input[value=${process.argv[2] ?? 'vigie'}]`, { force: true });
 await page.click('#jouer'); await page.waitForTimeout(3600);
-const at = async (n) => page.screenshot({ path: `captures/arme-${n}.png` });
+const at = async (n) => page.screenshot({ path: `captures/arme-${process.argv[3] ?? ''}${n}.png` });
 await page.evaluate(() => { for (const p of krooven.sim.players) if (p.team !== krooven.me.team) { p.brain = null; } });
 await at(0); await page.mouse.down(); await page.waitForTimeout(260); await at(1); await page.mouse.up(); await page.waitForTimeout(400);
 for (let i = 0; i < 6; i++) {

@@ -1,7 +1,8 @@
 import './style.css';
 import * as THREE from 'three';
 import { Sound } from './client/audio';
-import { Characters, loadModels, type Pose } from './client/characters';
+import { Characters, type Pose } from './client/characters';
+import { loadModels } from './client/models';
 import { Effects } from './client/effects';
 import { Hud, SIDE_NAME } from './client/hud';
 import { Input } from './client/input';
@@ -45,7 +46,7 @@ async function boot() {
   const quality = new Quality(renderer, settings.quality);
   const scenery = new Scenery(renderer, PORT_SALIN, bake, { shadow: settings.quality === 'basse' ? 2048 : 4096, anisotropy: settings.quality === 'basse' ? 2 : 8 });
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.06, 700);
-  const chars = new Characters(scenery, models), fx = new Effects(), vm = new Viewmodel(scenery.skyEnv.texture);
+  const chars = new Characters(scenery, models), fx = new Effects(), vm = new Viewmodel(scenery.skyEnv.texture, models);
   scene.add(scenery.group, chars.group, fx.group);
   const sound = new Sound(), input = new Input(canvas), hud = new Hud(hudEl, PORT_SALIN), menu = new Menu(menuEl, settings);
   sound.volume = settings.volume; input.sens = settings.sens;

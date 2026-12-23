@@ -1,12 +1,20 @@
 import * as THREE from 'three';
-import { clamp, lerp } from '../sim/math';
+import { clamp } from '../sim/math';
 import type { Side } from '../sim/types';
-import { hand, RIFLE, sleeve } from './models';
+import { frame, joint, rig, RIFLE, type Bone, type Models } from './models';
 import { SUN_COLOR } from '../world/sky';
 import { SUN_DIR } from './scenery';
 import { spot } from './textures';
 
 const ease = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+type P3 = [number, number, number];
+/** Prise de l'arme : poignets, direction des doigts et du pouce dans le repère du fusil ; épaules et coudes dans celui de la caméra. */
+export const HOLD: { right: Record<'wrist' | 'fingers' | 'thumb' | 'shoulder' | 'pole', P3>; left: Record<'wrist' | 'fingers' | 'thumb' | 'shoulder' | 'pole', P3>; mag: P3; bolt: P3 } = {
+  right: { wrist: [0.03, -0.05, 0.12], fingers: [-0.12, -0.3, -0.94], thumb: [-0.25, 0.94, -0.3], shoulder: [0.22, -0.36, 0.08], pole: [0.75, -0.65, 0.1] },
+  left: { wrist: [-0.03, -0.068, -0.185], fingers: [0.24, 0.3, -0.92], thumb: [-0.88, 0.42, -0.2], shoulder: [-0.07, -0.33, -0.14], pole: [-0.7, -0.7, 0.1] },
+  mag: [-0.062, -0.1, -0.05], bolt: [-0.1, -0.01, -0.0],
+};
 
 /** L'arme et les mains du joueur, dessinées par-dessus le monde avec leur propre angle de vue. */
 export class Viewmodel {
@@ -15,7 +23,10 @@ export class Viewmodel {
   private root = new THREE.Group();
   private gun = new THREE.Group();
   private mag: THREE.Mesh; private bolt: THREE.Mesh;
-  private left = new THREE.Group(); private right = new THREE.Group();
+  /** Bras du personnage choisi : poignets et doigts suivent l'arme, les coudes sont calculés. */
+  private arms: Record<Side, { mesh: THREE.SkinnedMesh; bones: Record<Bone, THREE.Bone> }>;
+  private left = new THREE.Vector3(); private grab = 0; private pull = 0;
+  private a = new THREE.Vector3(); private b = new THREE.Vector3(); private c = new THREE.Vector3(); private f = new THREE.Vector3(); private t = new THREE.Vector3(); private p = new THREE.Vector3(); private u = new THREE.Vector3();
   private sun = new THREE.DirectionalLight(0xffffff, 0);
   private amb = new THREE.HemisphereLight(0xffffff, 0x554433, 1);
   private flash: THREE.Mesh;
@@ -26,10 +37,10 @@ export class Viewmodel {
   private flashT = 0; private draw = 0; private lit = 1; private boltT = 1;
   readonly muzzle = new THREE.Vector3();
 
-  constructor(env: THREE.Texture) {
-    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.3, envMap: env, envMapIntensity: 0.6 });
-    this.mag = new THREE.Mesh(RIFLE.mag(), this.mat); this.bolt = new THREE.Mesh(RIFLE.bolt(), this.mat);
-    this.gun.add(new THREE.Mesh(RIFLE.body(), this.mat), this.mag, this.bolt);
+  constructor(env: THREE.Texture, private models: Models) {
+    this.mat = new THREE.MeshStandardMaterial({ map: models.rifle.map, normalMap: models.rifle.normalMap, roughness: 0.42, metalness: 0.22, envMap: env, envMapIntensity: 0.6 });
+    this.mag = new THREE.Mesh(models.rifle.mag, this.mat); this.bolt = new THREE.Mesh(models.rifle.bolt, this.mat);
+    this.gun.add(new THREE.Mesh(models.rifle.body, this.mat), this.mag, this.bolt);
     this.root.add(this.gun);
     const star = spot((c, s) => {
       const h = s / 2; c.translate(h, h);
@@ -40,20 +51,38 @@ export class Viewmodel {
     }, 128);
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshBasicMaterial({ map: star, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     this.flash.position.copy(RIFLE.muzzle).z -= 0.05; this.flash.visible = false; this.gun.add(this.flash);
-    this.gun.add(this.left, this.right);
+    const arm = (side: Side) => {
+      const s = models.arms[side], { skeleton, bones } = rig(s), mesh = new THREE.SkinnedMesh(s.near, new THREE.MeshLambertMaterial({ map: s.map, normalMap: s.normalMap, side: THREE.DoubleSide }));
+      mesh.bind(skeleton, new THREE.Matrix4()); mesh.matrixAutoUpdate = false; mesh.frustumCulled = false; mesh.visible = false; this.scene.add(mesh); return { mesh, bones };
+    };
+    this.arms = { corsaires: arm('corsaires'), vigie: arm('vigie') };
     this.scene.add(this.root, this.sun, this.sun.target, this.amb);
   }
 
   setSide(side: Side) {
-    if (side === this.side) return;
     this.side = side;
-    for (const g of [this.left, this.right]) { for (const m of g.children) (m as THREE.Mesh).geometry.dispose(); g.clear(); }
-    const rough = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const hr = new THREE.Mesh(hand(side, false), rough); hr.rotation.x = 0.3; this.right.add(hr);
-    const sr = new THREE.Mesh(sleeve(side), rough); sr.position.set(0.03, -0.012, 0.045); sr.rotation.set(0.5, 0.22, 0); this.right.add(sr);
-    const hl = new THREE.Mesh(hand(side, true), rough); this.left.add(hl);
-    const sl = new THREE.Mesh(sleeve(side), rough); sl.position.set(-0.036, -0.03, 0.03); sl.rotation.set(0.72, -0.42, 0); this.left.add(sl);
-    this.right.position.set(0, -0.045, 0.03);
+    for (const s of ['corsaires', 'vigie'] as const) this.arms[s].mesh.visible = s === side;
+  }
+
+  /** Pose les deux bras sur l'arme. Tout est exprimé dans le repère de l'arme, puis de la caméra. */
+  private poseArms() {
+    if (!this.side) return;
+    const { bones } = this.arms[this.side], J = this.models.arms[this.side].j, G = this.gun.matrixWorld;
+    for (const s of [-1, 1] as const) {
+      const C = s < 0 ? 'G' : 'D', E = J['epaule' + C], K = J['coude' + C], P = J['poignet' + C], { f, t } = this;
+      if (s > 0) { this.b.set(...HOLD.right.wrist); f.set(...HOLD.right.fingers); t.set(...HOLD.right.thumb); this.a.set(...HOLD.right.shoulder); this.p.set(...HOLD.right.pole); }
+      else {
+        const L = HOLD.left; this.b.copy(this.left); this.a.set(...L.shoulder); this.p.set(...L.pole);
+        f.set(...L.fingers).lerp(this.u.set(0.42, 0.62, -0.66), this.grab).lerp(this.u.set(0.75, 0.25, -0.6), this.pull);
+        t.set(...L.thumb).lerp(this.u.set(-0.5, 0.62, -0.6), this.grab).lerp(this.u.set(-0.2, 0.95, 0.1), this.pull);
+      }
+      this.b.applyMatrix4(G); f.transformDirection(G); t.transformDirection(G);
+      this.a.x += this.swayX * 0.4; this.a.y += this.land * 0.5;
+      joint(this.a, this.b, E.distanceTo(K), K.distanceTo(P), this.p.normalize(), this.c);
+      const back = this.p.negate();
+      frame(bones[`bras${C}`].matrixWorld, this.a, this.c, back); frame(bones[`avantbras${C}`].matrixWorld, this.c, this.b, back);
+      frame(bones[`main${C}`].matrixWorld, this.b, this.u.copy(this.b).add(f), t);
+    }
   }
 
   equip() { this.draw = 0; this.kick = this.rise = 0; }
@@ -83,7 +112,7 @@ export class Viewmodel {
     // Rechargement : on incline, on retire, on enfonce, on arme la culasse
     const r = o.reload;
     this.gun.rotation.set(0, 0, 0); this.gun.position.set(0, 0, 0); this.mag.position.set(0, 0, 0); this.mag.rotation.set(0, 0, 0); this.mag.visible = true;
-    this.left.position.set(-0.004, 0.022, -0.31); this.left.rotation.set(0, 0, 0);
+    this.left.set(...HOLD.left.wrist); this.grab = this.pull = 0;
     let boltZ = this.boltT < 1 ? Math.sin(this.boltT * Math.PI) * 0.05 : 0;
     if (r >= 0) {
       const tilt = ease(0, 0.14, r) * (1 - ease(0.86, 1, r));
@@ -92,10 +121,9 @@ export class Viewmodel {
       this.gun.position.y += tap * 0.012;
       this.mag.position.set(-0.03 * out, -0.3 * out, 0.05 * out); this.mag.rotation.x = out * 0.5;
       const grab = ease(0.08, 0.2, r) * (1 - ease(0.64, 0.72, r)), pull = ease(0.68, 0.76, r) * (1 - ease(0.88, 0.97, r));
-      const L = this.left.position;
-      L.x = lerp(L.x, this.mag.position.x - 0.006, grab); L.y = lerp(L.y, -0.115 + this.mag.position.y, grab); L.z = lerp(L.z, -0.14 + this.mag.position.z, grab);
-      const slide = ease(0.765, 0.81, r) * (1 - ease(0.82, 0.845, r)); boltZ = slide * 0.075;
-      L.x = lerp(L.x, -0.045, pull); L.y = lerp(L.y, 0.045, pull); L.z = lerp(L.z, -0.115 + boltZ, pull); this.left.rotation.set(pull * 0.35, 0, pull * 0.25);
+      const slide = ease(0.765, 0.81, r) * (1 - ease(0.82, 0.845, r)); boltZ = slide * 0.075; this.grab = grab; this.pull = pull;
+      // Du garde-main au chargeur, puis au levier d'armement
+      this.left.lerp(this.u.set(...HOLD.mag).add(this.mag.position), grab).lerp(this.u.set(...HOLD.bolt).setZ(HOLD.bolt[2] + boltZ), pull);
     }
     this.bolt.position.z = boltZ;
 
@@ -109,6 +137,6 @@ export class Viewmodel {
     this.amb.color.setRGB(o.ambient.r + f, o.ambient.g + f * 0.7, o.ambient.b + f * 0.35); this.amb.groundColor.copy(this.amb.color).multiplyScalar(0.45); this.amb.intensity = Math.PI * 1.05;
     this.amb.position.set(0, 1, 0).applyQuaternion(q);
     this.mat.envMapIntensity = 0.08 + 0.2 * clamp(o.ambient.g * 1.4, 0, 1);
-    this.root.updateMatrixWorld(true); this.muzzle.copy(RIFLE.muzzle).applyMatrix4(this.gun.matrixWorld);
+    this.root.updateMatrixWorld(true); this.poseArms(); this.muzzle.copy(RIFLE.muzzle).applyMatrix4(this.gun.matrixWorld);
   }
 }
