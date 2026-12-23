@@ -1,6 +1,6 @@
 // Captures de points de vue fixes. Usage : node scripts/look.mjs [nom=x,y,z,lacet°,tangage° ...]
 import { open } from './lib.mjs';
-const { browser, page, errors, loadMs, gpuName } = await open({ width: 1600, height: 900 });
+const { browser, page, errors, loadMs, gpuName } = await open({ width: 1600, height: 900, gpu: process.env.PUCE ?? 'nvidia' });
 console.log({ loadMs, gpuName });
 const views = process.argv.slice(2);
 if (!views.length) { await page.waitForTimeout(1200); await page.screenshot({ path: 'captures/menu.png' }); }
