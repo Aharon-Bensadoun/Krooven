@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Krooven, démonstration</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      /* Même identité que le jeu : lettres au pochoir, comme peintes sur les conteneurs du port. */
+      @font-face { font-family: "Saira Stencil One"; src: url("saira-stencil-one-latin-400-normal.woff2") format("woff2"); font-weight: 400; }
+      @font-face { font-family: "Saira Condensed"; src: url("saira-condensed-latin-600-normal.woff2") format("woff2"); font-weight: 600; }
+      :root { --encre: #0d1820; --ecume: #f5ecdc; --soleil: #ffb765; --corsaires: #f07a45; --vigie: #56c3cc; }
+      body { margin: 0; background: var(--encre); color: var(--ecume); font: 600 40px/1.15 "Saira Condensed", sans-serif; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+      #film { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; object-fit: cover; }
+      .clip { position: absolute; inset: 0; }
+      .fond { position: absolute; inset: 0; }
+      #ouverture .fond { background: linear-gradient(100deg, rgba(13, 24, 32, .3) 0%, rgba(13, 24, 32, .14) 40%, rgba(13, 24, 32, 0) 62%); }
+      #final .fond { background: linear-gradient(0deg, rgba(13, 24, 32, .86) 0%, rgba(13, 24, 32, .55) 38%, rgba(13, 24, 32, 0) 72%); }
+      .marque { position: absolute; left: 96px; display: flex; gap: 2px; font: 400 268px/.86 "Saira Stencil One", sans-serif; color: var(--ecume); }
+      .marque span { display: block; -webkit-text-stroke: 12px var(--encre); paint-order: stroke fill; text-shadow: 6px 7px 0 var(--corsaires), 10px 12px 0 var(--corsaires), 14px 17px 0 var(--encre); }
+      #ouverture .marque { top: 118px; }
+      #ouverture .sous { position: absolute; left: 96px; top: 392px; padding: 4px 22px 8px; font-size: 60px; background: rgba(13, 24, 32, .82); }
+      #ouverture .trait { position: absolute; left: 96px; top: 478px; width: 520px; height: 10px; background: var(--soleil); transform-origin: 0 50%; }
+      .mot { position: absolute; left: 88px; top: 690px; }
+      .mot b { display: block; width: max-content; padding: 6px 34px 2px 26px; font: 400 150px/1 "Saira Stencil One", sans-serif; color: var(--encre); transform-origin: 0 100%; }
+      .mot i { display: block; width: max-content; margin-top: 10px; padding: 4px 18px 6px; font-style: normal; font-size: 46px; color: var(--ecume); background: rgba(13, 24, 32, .82); }
+      .v b { background: var(--vigie); } .c b { background: var(--corsaires); }
+      #final .marque { bottom: 292px; }
+      #final .promesse { position: absolute; left: 104px; bottom: 176px; font-size: 78px; line-height: 1; }
+      #final .promesse em { font-style: normal; color: var(--soleil); }
+      #final .note { position: absolute; left: 106px; bottom: 96px; font-size: 38px; }
+      #eclair { background: var(--ecume); opacity: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="krooven" data-width="1920" data-height="1080" data-duration="20">
+      <video id="film" src="media/film.mp4" data-start="0" data-duration="20" data-track-index="0" muted playsinline></video>
+      <audio id="bande-son" src="media/bande-son.wav" data-start="0" data-duration="20" data-track-index="9" data-volume="1"></audio>
+
+      <section id="ouverture" class="clip" data-start="0" data-duration="3.6333" data-track-index="1">
+        <div class="fond" id="o-fond"></div>
+        <div class="marque" id="o-marque"><span>K</span><span>R</span><span>O</span><span>O</span><span>V</span><span>E</span><span>N</span></div>
+        <div class="sous" id="o-sous">Un jeu de tir en 3D, dans ton navigateur</div>
+        <div class="trait" id="o-trait"></div>
+      </section>
+
+      <section class="clip" data-start="3.6333" data-duration="1.75" data-track-index="2"><div class="mot v" id="m1"><b>Fonce</b><i>5 contre 5, face à des bots</i></div></section>
+      <section class="clip" data-start="7.2667" data-duration="1.9" data-track-index="2"><div class="mot v" id="m2"><b>Vise</b><i>Clic droit : zoom</i></div></section>
+      <section class="clip" data-start="10.9167" data-duration="1.75" data-track-index="2"><div class="mot c" id="m3"><b>Cours</b><i>Deux camps : Corsaires et Vigie</i></div></section>
+      <section class="clip" data-start="12.7333" data-duration="1.75" data-track-index="2"><div class="mot c" id="m4"><b>Tire</b><i>Trois rues, un port entier</i></div></section>
+      <section class="clip" data-start="14.55" data-duration="1.75" data-track-index="2"><div class="mot v" id="m5"><b>Reviens</b><i>Retour en jeu en 2,5 secondes</i></div></section>
+
+      <section id="final" class="clip" data-start="16.3667" data-duration="3.6333" data-track-index="1">
+        <div class="fond" id="f-fond"></div>
+        <div class="marque" id="f-marque"><span>K</span><span>R</span><span>O</span><span>O</span><span>V</span><span>E</span><span>N</span></div>
+        <div class="promesse" id="f-promesse">Dans ton navigateur. <em>Sans carte graphique dédiée.</em></div>
+        <div class="note" id="f-note">Images du vrai jeu, joué par un pilote automatique</div>
+      </section>
+
+      <div id="eclair" class="clip" data-start="0" data-duration="20" data-track-index="5"></div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+      // Ouverture : les lettres tombent une à une, comme des coups de pochoir
+      tl.fromTo("#film", { opacity: 0 }, { opacity: 1, duration: 0.45, ease: "power1.out" }, 0);
+      tl.fromTo("#o-fond", { opacity: 0 }, { opacity: 1, duration: 0.7 }, 0.2);
+      tl.fromTo("#o-marque span", { y: -90, scale: 1.35, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.34, ease: "back.out(1.7)", stagger: 0.114 }, 0.455);
+      tl.fromTo("#o-trait", { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: "power3.inOut" }, 1.36);
+      tl.fromTo("#o-sous", { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 1.5);
+      tl.to("#ouverture", { opacity: 0, x: -80, duration: 0.22, ease: "power2.in" }, 3.4);
+      // Mots plantés sur la mesure
+      [["#m1", 3.6333, 1.75], ["#m2", 7.2667, 1.9], ["#m3", 10.9167, 1.75], ["#m4", 12.7333, 1.75], ["#m5", 14.55, 1.75]].forEach(([q, t, d]) => {
+        tl.fromTo(q + " b", { scale: 1.5, rotation: -5, opacity: 0 }, { scale: 1, rotation: -2, opacity: 1, duration: 0.2, ease: "power4.in" }, t + 0.02);
+        tl.fromTo(q + " i", { x: -60, opacity: 0 }, { x: 0, opacity: 1, duration: 0.25, ease: "power3.out" }, t + 0.27);
+        tl.to(q, { x: -140, opacity: 0, duration: 0.2, ease: "power2.in" }, t + d - 0.22);
+      });
+      // Coupes : petit éclair et léger recul d'image
+      [[3.6333, 0.7], [7.2667, 0.35], [10.9167, 0.35], [12.7333, 0.35], [14.55, 0.35], [16.3667, 0.5]].forEach(([t, f]) => {
+        tl.fromTo("#eclair", { opacity: f }, { opacity: 0, duration: 0.2, ease: "power2.out", immediateRender: false }, t);
+        tl.fromTo("#film", { scale: 1.055 }, { scale: 1, duration: 0.42, ease: "power3.out", immediateRender: false }, t);
+      });
+      // Final
+      tl.fromTo("#f-fond", { opacity: 0 }, { opacity: 1, duration: 0.8 }, 16.5);
+      tl.fromTo("#f-marque span", { y: 120, opacity: 0 }, { y: 0, opacity: 1, duration: 0.42, ease: "back.out(1.5)", stagger: 0.05 }, 16.75);
+      tl.fromTo("#f-promesse", { x: -50, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 17.5);
+      tl.fromTo("#f-note", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 18.18);
+      tl.to("#root .clip#final, #film", { opacity: 0, duration: 0.35, ease: "power1.in" }, 19.62);
+      window.__timelines["krooven"] = tl;
+    </script>
+  </body>
+</html>

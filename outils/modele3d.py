@@ -1,6 +1,6 @@
-"""Transforme un dessin en modèle 3D texturé (TRELLIS.2). Usage : python outils/modele3d.py image.png sortie.glb [graine] [triangles] [texture]"""
-import hashlib, mimetypes, sys, time, uuid; from comfy import *
-src, dest = sys.argv[1:3]; seed = int(sys.argv[3]) if len(sys.argv) > 3 else 42; tris = int(sys.argv[4]) if len(sys.argv) > 4 else 60000; tex = int(sys.argv[5]) if len(sys.argv) > 5 else 2048
+"""Transforme un dessin en modèle 3D texturé (TRELLIS.2). Usage : python outils/modele3d.py image.png sortie.glb [graine] [triangles] [texture] [finesse : 1536 pour un personnage, 512 pour un objet simple]"""
+import hashlib, sys, time, uuid; from comfy import *
+src, dest = sys.argv[1:3]; seed = int(sys.argv[3]) if len(sys.argv) > 3 else 42; tris = int(sys.argv[4]) if len(sys.argv) > 4 else 60000; tex = int(sys.argv[5]) if len(sys.argv) > 5 else 2048; fin = int(sys.argv[6]) if len(sys.argv) > 6 else 1536
 
 # L'image va dans le dossier temporaire de ComfyUI, pas dans les fichiers de l'utilisateur
 b, name = uuid.uuid4().hex, 'krooven-' + hashlib.sha1(open(src, 'rb').read()).hexdigest()[:12] + '.png'   # même dessin, même nom : la forme déjà calculée est réutilisée
@@ -23,20 +23,21 @@ n('k1', 'KSampler', **S(['m1', 0], ['cond', 0], ['cond', 1], ['l1', 0], 12, 7.5,
 # 2. Forme, puis forme fine
 n('c2', 'CFGOverride', model=['net', 0], cfg=1, start_percent=0.769, end_percent=1); n('m2', 'RescaleCFG', model=['c2', 0], multiplier=0.5)
 n('s2', 'Trellis2ShapeStage', positive=['cond', 0], negative=['cond', 1], voxel=['vox', 0]); n('k2', 'KSampler', **S(['m2', 0], ['s2', 0], ['s2', 1], ['s2', 2], 20, 7.5, 'normal', seed + 1))
-n('s3', 'Trellis2UpsampleStage', positive=['s2', 0], negative=['s2', 1], shape_latent=['k2', 0], vae=['vs', 0], target_resolution=1536); n('k3', 'KSampler', **S(['m2', 0], ['s3', 0], ['s3', 1], ['s3', 2], 12, 7.5, 'simple', seed + 2))
-n('mesh', 'VaeDecodeShapeTrellis', samples=['k3', 0], vae=['vs', 0])
+F, C = ('k3', 's3') if fin > 512 else ('k2', 's2')   # objet simple : la première forme suffit
+if fin > 512: n('s3', 'Trellis2UpsampleStage', positive=['s2', 0], negative=['s2', 1], shape_latent=['k2', 0], vae=['vs', 0], target_resolution=fin); n('k3', 'KSampler', **S(['m2', 0], ['s3', 0], ['s3', 1], ['s3', 2], 12, 7.5, 'simple', seed + 2))
+n('mesh', 'VaeDecodeShapeTrellis', samples=[F, 0], vae=['vs', 0])
 # 3. Couleurs
-n('s4', 'Trellis2TextureStage', positive=['s3', 0], negative=['s3', 1], shape_latent=['k3', 0]); n('k4', 'KSampler', **S(['net', 0], ['s4', 0], ['s4', 1], ['s4', 2], 12, 1, 'normal', seed + 3))
+n('s4', 'Trellis2TextureStage', positive=[C, 0], negative=[C, 1], shape_latent=[F, 0]); n('k4', 'KSampler', **S(['net', 0], ['s4', 0], ['s4', 1], ['s4', 2], 12, 1, 'normal', seed + 3))
 n('col', 'VaeDecodeTextureTrellis', samples=['k4', 0], vae=['vt', 0], shape_subdivides=['mesh', 1])
 # 4. Maillage léger et textures
-n('re', 'RemeshMesh', mesh=['mesh', 0], resolution=768, sign_mode='udf', **{'sign_mode.qef': False, 'sign_mode.drop_inverted_components': False, 'sign_mode.drop_enclosed_components': False}, band=1, project_back=0, fix_poles=False, smooth_iters=0, drop_small_components=0.01, precluster_max_verts=20000000)
+n('re', 'RemeshMesh', mesh=['mesh', 0], resolution=768 if fin > 512 else 320, sign_mode='udf', **{'sign_mode.qef': False, 'sign_mode.drop_inverted_components': False, 'sign_mode.drop_enclosed_components': False}, band=1, project_back=0, fix_poles=False, smooth_iters=0, drop_small_components=0.01, precluster_max_verts=20000000)
 n('dec', 'DecimateMesh', mesh=['re', 0], target_face_count=tris, placement_mode='midpoint'); n('sm', 'MeshSmoothNormals', mesh=['dec', 0], crease_angle=180)
 n('uv', 'UnwrapMesh', mesh=['sm', 0], segmenter='pec', resolution=tex, padding=4, weld_distance=0.0002)
-n('bake', 'BakeTextureFromVoxel', mesh=['uv', 0], voxel_colors=['col', 0], texture_size=tex, reference_mesh=['mesh', 0])
-n('nor', 'BakeNormalMapFromMesh', low_poly=['uv', 0], high_poly=['re', 0], resolution=tex, cage_distance=0.05, ignore_backfaces=True)
-n('app', 'ApplyTextureToMesh', mesh=['uv', 0], base_color=['bake', 0], metallic=['bake', 1], roughness=['bake', 2], normal_map=['nor', 0])
+n('bake', 'BakeTextureFromVoxel', mesh=['uv', 0], voxel_colors=['col', 0], texture_size=tex, **({'reference_mesh': ['mesh', 0]} if fin > 512 else {}))
+if fin > 512: n('nor', 'BakeNormalMapFromMesh', low_poly=['uv', 0], high_poly=['re', 0], resolution=tex, cage_distance=0.05, ignore_backfaces=True)
+n('app', 'ApplyTextureToMesh', mesh=['uv', 0], base_color=['bake', 0], metallic=['bake', 1], roughness=['bake', 2], **({'normal_map': ['nor', 0]} if fin > 512 else {}))
 n('glb', 'MeshToFile3D', mesh=['app', 0]); n('prev', 'PreviewImage', images=['crop', 0]); n('prev3', 'PreviewImage', images=['bake', 0])
 n('save', 'Preview3DAdvanced', model_3d=['glb', 0], viewport_state='', width=1024, height=1024)
-t = time.time(); out = wait(post(g), 900); print({k: v for k, v in out.items() if k != 'prev'}); print(f'{time.time() - t:.0f} s')
+t = time.time(); out = wait(reprend(g), 1500); print({k: v for k, v in out.items() if k != 'prev'}); print(f'{time.time() - t:.0f} s')
 fetch(out['prev']['images'][0], dest.replace('.glb', '-detoure.png'))
 r = out['save']['result'][0].removesuffix(' [temp]'); fetch({'filename': r, 'type': 'temp'}, dest)

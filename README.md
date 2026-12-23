@@ -53,6 +53,9 @@ Dans les deux cas :
 | `node scripts/play.mjs 45 vigie matelot` | Joue avec une vraie souris et un vrai clavier, puis prend des captures (`pnpm dev` doit tourner) |
 | `node scripts/visee.mjs corsaires` | Vérifie le zoom, le tir en visée et le retour en jeu avec une vraie souris |
 | `node scripts/mains.mjs vigie` | Photographie les mains dans toutes les positions |
+| `sh outils/objets3d.sh` | Modélise les objets du port à partir des dessins de `ressources/objets`, puis les réunit (ComfyUI local et Blender) |
+| `node scripts/film.mjs tourne scripts/film-plan.json` | Refilme la vidéo de démonstration image par image avec le vrai moteur ; montage et titres dans `film` |
+| `node scripts/cout.mjs` | Compare le coût de chaque élément du décor |
 | `node scripts/bench.mjs` | Mesure la fluidité sur chaque puce graphique (`pnpm dev` doit tourner) |
 
 - `src/sim` : les règles du jeu, sans aucun affichage. Ce code pourra tourner tel quel sur un serveur pour le jeu à plusieurs.

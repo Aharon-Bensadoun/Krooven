@@ -1,7 +1,7 @@
 import { solidCorners, solidFaces, type GameMap, type Mat, type Solid } from '../sim/map';
 import { Rng } from '../sim/math';
 
-export type Group = 'sol' | 'quai' | 'pierre' | 'bois' | 'tuile' | 'enduit' | 'tole' | 'caisse' | 'volet' | 'verre' | 'peint';
+export type Group = 'sol' | 'quai' | 'pierre' | 'bois' | 'tuile' | 'enduit' | 'taille' | 'tole' | 'caisse' | 'volet' | 'verre' | 'peint' | 'fin';
 type RGB = readonly [number, number, number];
 
 /** Couleurs moyennes (linéaires) : teinte des sommets et rebond de lumière. */
@@ -12,8 +12,9 @@ export const ALBEDO: Record<Mat, RGB> = {
 };
 
 /** Taille d'une répétition de texture, en mètres. */
-const TILE: Record<Group, number> = { sol: 2.7, quai: 3, pierre: 2.4, bois: 2, tuile: 1.6, enduit: 4, tole: 2.6, caisse: 1, volet: 1, verre: 1, peint: 1 };
+const TILE: Record<Group, number> = { sol: 2.7, quai: 3, pierre: 2.4, bois: 2, tuile: 1.6, enduit: 5, taille: 1, tole: 2.6, caisse: 1, volet: 1, verre: 1, peint: 1, fin: 1 };
 
+/** « fin » : pièces peintes trop petites pour se voir de loin (barreaux, croisillons, fleurs). */
 export interface Geo { pos: number[]; nor: number[]; uv: number[]; col: number[]; idx: number[] }
 export type WorldGeo = Partial<Record<Group, Geo>>;
 
@@ -22,10 +23,12 @@ const WHITE: RGB = [1, 1, 1];
 
 class Builder {
   readonly out: WorldGeo = {};
+  /** Décalage de l'enduit, propre à chaque mur : les mêmes écailles ne tombent jamais au même endroit. */
+  shift: [number, number] = [0, 0];
   geo(g: Group): Geo { return (this.out[g] ??= { pos: [], nor: [], uv: [], col: [], idx: [] }); }
 
   /** Quadrilatère o, o+u, o+u+v, o+v (sens anti-horaire), découpé pour recevoir la lumière précalculée. */
-  quad(g: Group, o: V, u: V, v: V, col: RGB | ((s: number, t: number) => RGB), step: number, uvMode: 'metre' | 'unit' = 'metre') {
+  quad(g: Group, o: V, u: V, v: V, col: RGB | ((s: number, t: number) => RGB), step: number, uvMode: 'metre' | 'unit' | 'uni' = 'metre') {
     const G = this.geo(g), base = G.pos.length / 3;
     const lu = Math.hypot(...u), lv = Math.hypot(...v);
     const nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0];
@@ -34,10 +37,11 @@ class Builder {
     // Textures alignées sur le monde, pour que deux blocs voisins se raccordent
     const ou = uvMode === 'unit' ? 0 : (o[0] * u[0] + o[1] * u[1] + o[2] * u[2]) / lu / T;
     const ov = uvMode === 'unit' ? 0 : (o[0] * v[0] + o[1] * v[1] + o[2] * v[2]) / lv / T;
+    const [su, sv] = g === 'enduit' ? this.shift : [0, 0];
     for (const b of cv) for (const a of cu) {
       G.pos.push(o[0] + u[0] * a + v[0] * b, o[1] + u[1] * a + v[1] * b, o[2] + u[2] * a + v[2] * b);
       G.nor.push(nx / nl, ny / nl, nz / nl);
-      if (uvMode === 'unit') G.uv.push(a, b); else G.uv.push(ou + (a * lu) / T, ov + (b * lv) / T);
+      if (uvMode === 'unit') G.uv.push(a, b); else if (uvMode === 'uni') G.uv.push(0.2 + a * 0.6, 0.3 + b * 0.4); else G.uv.push(ou + su + (a * lu) / T, ov + sv + (b * lv) / T);
       const c = typeof col === 'function' ? col(a, b) : col;
       G.col.push(c[0], c[1], c[2]);
     }
@@ -48,13 +52,13 @@ class Builder {
     }
   }
 
-  box(g: Group, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: RGB, step = 1.2, o: { bottom?: boolean; unit?: boolean } = {}) {
-    const m = o.unit ? 'unit' : 'metre';
+  box(g: Group, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: RGB, step = 1.2, o: { bottom?: boolean; unit?: boolean; hide?: 'x0' | 'x1' | 'z0' | 'z1' } = {}) {
+    const m = g === 'taille' ? 'uni' : o.unit ? 'unit' : 'metre', h = o.hide; // hide : la face plaquée contre un mur
     const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
-    this.quad(g, [x0, y0, z1], [dx, 0, 0], [0, dy, 0], col, step, m);
-    this.quad(g, [x1, y0, z0], [-dx, 0, 0], [0, dy, 0], col, step, m);
-    this.quad(g, [x0, y0, z0], [0, 0, dz], [0, dy, 0], col, step, m);
-    this.quad(g, [x1, y0, z1], [0, 0, -dz], [0, dy, 0], col, step, m);
+    if (h !== 'z1') this.quad(g, [x0, y0, z1], [dx, 0, 0], [0, dy, 0], col, step, m);
+    if (h !== 'z0') this.quad(g, [x1, y0, z0], [-dx, 0, 0], [0, dy, 0], col, step, m);
+    if (h !== 'x0') this.quad(g, [x0, y0, z0], [0, 0, dz], [0, dy, 0], col, step, m);
+    if (h !== 'x1') this.quad(g, [x1, y0, z1], [0, 0, -dz], [0, dy, 0], col, step, m);
     this.quad(g, [x0, y1, z1], [dx, 0, 0], [0, 0, -dz], col, step, m);
     if (o.bottom) this.quad(g, [x0, y0, z0], [dx, 0, 0], [0, 0, dz], col, step, m);
   }
@@ -98,10 +102,14 @@ function cuts(len: number, step: number): number[] {
 const mul = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 
 const SHUTTERS: RGB[] = [[0.12, 0.3, 0.28], [0.16, 0.27, 0.42], [0.42, 0.5, 0.48], [0.36, 0.12, 0.08], [0.24, 0.32, 0.16]];
+/** Pierre de taille des angles, corniches et encadrements. */
+const STONE: RGB = [0.7, 0.62, 0.49];
+const IRON: RGB = [0.05, 0.065, 0.07], ZINC: RGB = [0.3, 0.33, 0.34];
+const FLOWERS: RGB[] = [[0.75, 0.05, 0.1], [0.8, 0.3, 0.42], [0.85, 0.62, 0.12], [0.55, 0.2, 0.6]];
 const CLOTH: RGB[] = [[0.75, 0.7, 0.62], [0.62, 0.12, 0.08], [0.1, 0.28, 0.45], [0.8, 0.5, 0.12], [0.7, 0.7, 0.72], [0.1, 0.4, 0.38]];
 
 export function buildWorld(map: GameMap): WorldGeo {
-  const b = new Builder(), rng = new Rng(1307);
+  const b = new Builder(), rng = new Rng(1307), deco = new Rng(4177);
   const B = map.bounds;
   const inside = (x: number, y: number, z: number, skip?: Solid) =>
     map.solids.some((s) => s !== skip && s.kind !== 'invisible' && x > s.x0 - 0.02 && x < s.x1 + 0.02 && y > s.y0 - 0.02 && y < s.y1 + 0.02 && z > s.z0 - 0.02 && z < s.z1 + 0.02);
@@ -113,11 +121,7 @@ export function buildWorld(map: GameMap): WorldGeo {
       case 'house': house(s); break;
       case 'container': container(s); break;
       case 'crate': b.box('caisse', s.x0, s.y0, s.z0, s.x1, s.y1, s.z1, mul(WHITE, rng.range(0.8, 1.1)), 0.7, { unit: true }); break;
-      case 'barrel': {
-        const c: RGB = rng.next() < 0.5 ? [0.08, 0.25, 0.32] : [0.55, 0.2, 0.05];
-        b.cylinder('peint', (s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, s.y0, s.y1, 0.32, 0.32, 14, (t) => mul(c, Math.abs(t - 0.33) < 0.05 || Math.abs(t - 0.67) < 0.05 ? 0.55 : 1), 10);
-        break;
-      }
+      case 'barrel': case 'prop': break; // modelés à part, voir Scenery.buildProps
       case 'ramp': {
         const c = solidCorners(s);
         for (const f of solidFaces.slice(0, 5)) {
@@ -178,11 +182,14 @@ export function buildWorld(map: GameMap): WorldGeo {
     for (const w of sides) {
       const mx = w.o[0] + w.u[0] / 2 + w.n[0] * 0.6, mz = w.o[2] + w.u[2] / 2 + w.n[1] * 0.6;
       const seen = mx > B.x0 && mx < B.x1 && mz > B.z0 && mz < B.z1;
+      b.shift = [deco.next(), deco.next()];
       if (!seen && !(w.n[1] === -1 && s.z0 >= B.z1)) { b.quad('enduit', w.o, w.u, [0, h, 0], wall, 4); continue; }
       b.quad('enduit', w.o, w.u, [0, h, 0], wall, 1);
       facade(w, h, shutter, s);
     }
+    corners(s, h);
     // Corniche et toit de tuiles à deux pentes
+    b.box('taille', s.x0 - 0.09, h - 0.42, s.z0 - 0.09, s.x1 + 0.09, h - 0.26, s.z1 + 0.09, STONE, 2, { bottom: true });
     b.box('quai', s.x0 - 0.18, h - 0.28, s.z0 - 0.18, s.x1 + 0.18, h, s.z1 + 0.18, mul(WHITE, 1.05), 1.4, { bottom: true });
     const o = 0.42, y = h, x0 = s.x0 - o, x1 = s.x1 + o, z0 = s.z0 - o, z1 = s.z1 + o, r = Math.min(dx, dz) * 0.22;
     b.box('tuile', x0, y, z0, x1, y + 0.12, z1, mul(WHITE, 0.8), 2.5, { bottom: true });
@@ -195,6 +202,14 @@ export function buildWorld(map: GameMap): WorldGeo {
       b.quad('tuile', [x0, y + 0.12, z0], [0, 0, z1 - z0], [xm - x0, r, 0], WHITE, 2.5); b.quad('tuile', [x1, y + 0.12, z1], [0, 0, z0 - z1], [xm - x1, r, 0], WHITE, 2.5);
       for (const [z, sg] of [[s.z0, -1], [s.z1, 1]] as const) gable(z, sg, false);
     }
+    // Cheminées, près du faîte
+    for (let k = 0, n = 1 + deco.int(2); k < n; k++) {
+      const t = deco.range(0.18, 0.4) + k * 0.42, cx = dx >= dz ? x0 + (x1 - x0) * t : (x0 + x1) / 2 + deco.range(-0.7, 0.7), cz = dx >= dz ? (z0 + z1) / 2 + deco.range(-0.7, 0.7) : z0 + (z1 - z0) * t;
+      const top = y + r + deco.range(0.55, 0.95);
+      b.box('enduit', cx - 0.32, y + 0.1, cz - 0.42, cx + 0.32, top, cz + 0.42, mul(tint, 0.92), 3);
+      b.box('taille', cx - 0.4, top, cz - 0.5, cx + 0.4, top + 0.12, cz + 0.5, STONE, 3, { bottom: true });
+      for (const d of [-0.22, 0.22]) b.cylinder('peint', cx, cz + d, top + 0.12, top + 0.48, 0.13, 0.1, 8, [0.42, 0.16, 0.08]);
+    }
     function gable(at: number, sg: number, alongX: boolean) {
       const G = b.geo('enduit'), base = G.pos.length / 3;
       const pts: V[] = alongX ? [[at, y, z0], [at, y, z1], [at, y + r, (z0 + z1) / 2]] : [[x0, y, at], [x1, y, at], [(x0 + x1) / 2, y + r, at]];
@@ -204,17 +219,48 @@ export function buildWorld(map: GameMap): WorldGeo {
     }
   }
 
+  /** Chaînes d'angle : une pierre longue, une pierre courte, là où l'angle est libre. */
+  function corners(s: Solid, h: number) {
+    for (const [cx, sx] of [[s.x0, -1], [s.x1, 1]] as const) for (const [cz, sz] of [[s.z0, -1], [s.z1, 1]] as const) {
+      if (cx + sx < B.x0 && cz + sz < B.z0 || cx < B.x0 + 0.1 && sx < 0 || cx > B.x1 - 0.1 && sx > 0) continue;
+      const H = 0.44, n = Math.floor((h - 0.45) / H);
+      for (let k = 0; k < n; k++) {
+        const y = k * H, long = k % 2 === 0, e = 0.035;
+        if (inside(cx + sx * 0.12, y + 0.2, cz - sz * 0.3, s) || inside(cx - sx * 0.3, y + 0.2, cz + sz * 0.12, s)) continue;
+        const lx = long ? 0.62 : 0.36, lz = long ? 0.36 : 0.62, c = mul(STONE, deco.range(0.86, 1.1) * (k ? 1 : 0.8));
+        const ox = cx + sx * e, oz = cz + sz * e, ix = cx - sx * lx, iz = cz - sz * lz, y0 = k ? y + 0.006 : 0, dy = y + H - 0.006 - y0;
+        // Deux faces, et la tranche du dessus et des côtés : le reste est dans le mur
+        const faceX = (a: number, z0: number, z1: number, sg: number) => sg > 0 ? b.quad('taille', [a, y0, Math.max(z0, z1)], [0, 0, -Math.abs(z1 - z0)], [0, dy, 0], c, 9, 'unit') : b.quad('taille', [a, y0, Math.min(z0, z1)], [0, 0, Math.abs(z1 - z0)], [0, dy, 0], c, 9, 'unit');
+        const faceZ = (a: number, x0: number, x1: number, sg: number) => sg > 0 ? b.quad('taille', [Math.min(x0, x1), y0, a], [Math.abs(x1 - x0), 0, 0], [0, dy, 0], c, 9, 'unit') : b.quad('taille', [Math.max(x0, x1), y0, a], [-Math.abs(x1 - x0), 0, 0], [0, dy, 0], c, 9, 'unit');
+        faceX(ox, oz, iz, sx); faceZ(oz, ox, ix, sz); faceZ(iz, ox, cx, -sz); faceX(ix, oz, cz, -sx);
+      }
+    }
+  }
+
   function facade(w: { o: V; u: V; n: [number, number]; len: number }, h: number, shutter: RGB, s: Solid) {
     const ux = w.u[0] / w.len, uz = w.u[2] / w.len, [nx, nz] = w.n;
     // Petite boîte posée sur la façade : a = position le long du mur, d = saillie
     const put = (g: Group, a0: number, a1: number, y0: number, y1: number, d0: number, d1: number, col: RGB, unit = false) => {
       const xs = [w.o[0] + ux * a0 + nx * d0, w.o[0] + ux * a1 + nx * d1], zs = [w.o[2] + uz * a0 + nz * d0, w.o[2] + uz * a1 + nz * d1];
-      b.box(g, Math.min(...xs), y0, Math.min(...zs), Math.max(...xs), y1, Math.max(...zs), col, 3, { bottom: true, unit });
+      b.box(g, Math.min(...xs), y0, Math.min(...zs), Math.max(...xs), y1, Math.max(...zs), col, 3, { bottom: y0 > 0.05, unit, hide: d0 < 0.07 ? (nx ? (nx > 0 ? 'x0' : 'x1') : nz > 0 ? 'z0' : 'z1') : undefined });
     };
     const free = (a0: number, a1: number, y0: number, y1: number, d: number) =>
       [a0, (a0 + a1) / 2, a1].every((a) => [y0, y1].every((y) => !inside(w.o[0] + ux * a + nx * d, y, w.o[2] + uz * a + nz * d, s)));
+    const pane = (c: number, y: number, col: RGB) => b.quad('verre', [w.o[0] + ux * (c - 0.43) + nx * 0.06, y, w.o[2] + uz * (c - 0.43) + nz * 0.06], [ux * 0.86, 0, uz * 0.86], [0, 1.5, 0], col, 3, 'unit');
     const n = Math.max(1, Math.floor((w.len - 0.9) / 2.7)), gap = w.len / n;
     const stone: RGB = [1.05, 1.0, 0.92];
+    // Soubassement de pierre et bandeau d'étage
+    for (let a = 0; a < w.len - 0.01; a += w.len / Math.max(1, Math.round(w.len / 1.6))) {
+      const e = Math.min(w.len, a + w.len / Math.max(1, Math.round(w.len / 1.6)));
+      if (free(a + 0.1, e - 0.1, 0.1, 0.5, 0.12)) put('pierre', a, e, 0, 0.56, 0, 0.03, mul(WHITE, 0.86));
+      if (h > 4.5 && free(a + 0.1, e - 0.1, 3.2, 3.36, 0.12)) put('taille', a, e, 3.2, 3.37, 0, 0.06, STONE);
+    }
+    // Descente d'eau
+    if (w.len > 4 && deco.next() < 0.6 && free(0.8, 1, 0.3, 2.5, 0.2)) {
+      const px = w.o[0] + ux * 0.88 + nx * 0.09, pz = w.o[2] + uz * 0.88 + nz * 0.09;
+      b.cylinder('peint', px, pz, 0.12, h - 0.3, 0.05, 0.05, 7, ZINC, 3);
+      for (const y of [0.9, 3.1, 5.4]) if (y < h - 0.6) b.cylinder('peint', px, pz, y, y + 0.07, 0.07, 0.07, 7, mul(ZINC, 0.7));
+    }
     let door = -1;
     if (w.len > 5) door = rng.int(n);
     for (let f = 0; 1 + f * 2.9 + 1.7 < h - 0.4; f++) for (let i = 0; i < n; i++) {
@@ -222,22 +268,45 @@ export function buildWorld(map: GameMap): WorldGeo {
       if (f === 0 && i === door && free(c - 0.7, c + 0.7, 0.1, 2.3, 0.3)) {
         put('quai', c - 0.72, c + 0.72, 0, 2.42, 0, 0.05, stone);
         put('bois', c - 0.55, c + 0.55, 0.02, 2.25, 0, 0.08, mul(shutter, 3.2));
-        put('peint', c + 0.36, c + 0.42, 1.02, 1.1, 0.08, 0.13, [0.6, 0.42, 0.14]);
+        put('fin', c + 0.36, c + 0.42, 1.02, 1.1, 0.08, 0.13, [0.6, 0.42, 0.14]);
+        put('taille', c - 0.82, c + 0.82, 2.38, 2.54, 0, 0.12, STONE);
         if (rng.next() < 0.55 && free(c - 1.2, c + 1.2, 2.5, 3, 0.9)) awning(c);
+        else if (free(c + 0.8, c + 1.2, 2, 2.7, 0.4)) lantern(c + 1.02, 2.15);
         continue;
       }
       if (rng.next() < (f === 0 ? 0.3 : 0.08) || !free(c - 0.95, c + 0.95, y, y + 1.6, 0.25)) continue;
       put('quai', c - 0.55, c + 0.55, y - 0.1, y + 1.62, 0, 0.045, stone);
-      put('verre', c - 0.43, c + 0.43, y, y + 1.5, 0, 0.06, rng.next() < 0.14 ? [1.7, 0.82, 0.27] : [0.05, 0.06, 0.08], true);
-      put('peint', c - 0.025, c + 0.025, y, y + 1.5, 0.06, 0.085, [0.62, 0.58, 0.5]);
-      put('peint', c - 0.43, c + 0.43, y + 0.98, y + 1.03, 0.06, 0.085, [0.62, 0.58, 0.5]);
+      pane(c, y, rng.next() < 0.14 ? [1.7, 0.82, 0.27] : [0.05, 0.06, 0.08]);
+      put('fin', c - 0.025, c + 0.025, y, y + 1.5, 0.06, 0.085, [0.62, 0.58, 0.5]);
+      put('fin', c - 0.43, c + 0.43, y + 0.98, y + 1.03, 0.06, 0.085, [0.62, 0.58, 0.5]);
+      put('taille', c - 0.62, c + 0.62, y + 1.58, y + 1.74, 0, 0.1, STONE);
+      if (f > 0 && deco.next() < 0.24 && free(c - 1.1, c + 1.1, y - 0.3, y + 1, 0.8)) { balcony(c, y - 0.06); put('volet', c - 1.0, c - 0.56, y, y + 1.5, 0.01, 0.07, shutter, true); put('volet', c + 0.56, c + 1.0, y, y + 1.5, 0.01, 0.07, shutter, true); continue; }
       put('quai', c - 0.62, c + 0.62, y - 0.16, y - 0.06, 0, 0.17, stone);
       if (rng.next() < 0.16) { put('volet', c - 0.44, c, y, y + 1.5, 0.06, 0.11, shutter, true); put('volet', c, c + 0.44, y, y + 1.5, 0.06, 0.11, shutter, true); }
       else { put('volet', c - 1.0, c - 0.56, y, y + 1.5, 0.01, 0.07, shutter, true); put('volet', c + 0.56, c + 1.0, y, y + 1.5, 0.01, 0.07, shutter, true); }
       if (f > 0 && rng.next() < 0.3) { // jardinière fleurie
         put('peint', c - 0.45, c + 0.45, y - 0.06, y + 0.12, 0.05, 0.24, [0.4, 0.17, 0.08]);
-        for (let k = 0; k < 7; k++) { const a = c - 0.38 + k * 0.125; put('peint', a - 0.06, a + 0.06, y + 0.1, y + rng.range(0.2, 0.34), 0.07, 0.22, k % 2 ? [0.08, 0.2, 0.05] : rng.pick([[0.7, 0.06, 0.12], [0.75, 0.3, 0.4], [0.1, 0.24, 0.06]] as RGB[])); }
+        for (let k = 0; k < 7; k++) { const a = c - 0.38 + k * 0.125; put('fin', a - 0.06, a + 0.06, y + 0.1, y + rng.range(0.2, 0.34), 0.07, 0.22, k % 2 ? [0.08, 0.2, 0.05] : rng.pick([[0.7, 0.06, 0.12], [0.75, 0.3, 0.4], [0.1, 0.24, 0.06]] as RGB[])); }
       }
+    }
+    /** Balcon de fer forgé, avec ses pots de fleurs. */
+    function balcony(c: number, y: number) {
+      const W = 1.05, D = 0.72, R = 0.92;
+      put('taille', c - W, c + W, y - 0.13, y, 0, D, STONE); put('taille', c - W + 0.08, c + W - 0.08, y - 0.21, y - 0.13, 0, D - 0.1, mul(STONE, 0.9));
+      for (const a of [-0.7, 0.7]) { put('taille', c + a - 0.09, c + a + 0.09, y - 0.42, y - 0.2, 0, 0.42, mul(STONE, 0.9)); put('taille', c + a - 0.09, c + a + 0.09, y - 0.62, y - 0.42, 0, 0.2, mul(STONE, 0.85)); }
+      put('fin', c - W, c + W, y + R, y + R + 0.045, D - 0.06, D, IRON); put('fin', c - W, c + W, y + 0.08, y + 0.11, D - 0.045, D - 0.015, IRON);
+      for (const a of [-W, W - 0.05]) { put('fin', c + a, c + a + 0.05, y + R, y + R + 0.045, 0, D, IRON); put('fin', c + a + 0.01, c + a + 0.04, y + 0.08, y + 0.11, 0, D, IRON); for (const d of [0.2, 0.42]) put('fin', c + a + 0.012, c + a + 0.038, y, y + R, d, d + 0.026, IRON); }
+      for (let k = 0; k <= 12; k++) { const a = c - W + 0.012 + (k / 12) * (W * 2 - 0.05), e = k % 12 ? 0.026 : 0.045; put('fin', a, a + e, y, y + R, D - 0.03 - e / 2, D - 0.03 + e / 2, IRON); }
+      for (let k = 0; k < 3; k++) if (deco.next() < 0.75) {
+        const a = c - 0.7 + k * 0.7 + deco.range(-0.1, 0.1), px = w.o[0] + ux * a + nx * 0.5, pz = w.o[2] + uz * a + nz * 0.5;
+        b.cylinder('fin', px, pz, y, y + 0.22, 0.1, 0.14, 9, [0.46, 0.17, 0.08]); bush(px, y + 0.3, pz, 0.2, deco.pick(FLOWERS));
+      }
+    }
+    function lantern(a: number, y: number) {
+      put('fin', a - 0.04, a + 0.04, y + 0.12, y + 0.42, 0, 0.03, IRON); put('fin', a - 0.018, a + 0.018, y + 0.44, y + 0.48, 0, 0.27, IRON);
+      put('fin', a - 0.075, a + 0.075, y + 0.06, y + 0.33, 0.17, 0.32, [2.4, 1.45, 0.6]);
+      put('fin', a - 0.11, a + 0.11, y + 0.33, y + 0.38, 0.135, 0.355, IRON); put('fin', a - 0.05, a + 0.05, y + 0.38, y + 0.45, 0.195, 0.295, IRON); put('fin', a - 0.09, a + 0.09, y + 0.02, y + 0.06, 0.155, 0.335, IRON);
+      for (const x of [-0.08, 0.06]) for (const d of [0.165, 0.305]) put('fin', a + x, a + x + 0.02, y + 0.06, y + 0.33, d, d + 0.02, IRON);
     }
     function awning(c: number) {
       const red = rng.next() < 0.5;
@@ -249,6 +318,18 @@ export function buildWorld(map: GameMap): WorldGeo {
         b.quad('peint', p0, u, v, q, 3); b.quad('peint', p1, [-u[0], 0, -u[2]], v, mul(q, 0.8), 3);
         b.quad('peint', [p0[0], 2.37, p0[2]], u, [0, 0.18, 0], q, 3);
       }
+    }
+  }
+
+  /** Touffe de feuilles et de fleurs, en petites facettes. */
+  function bush(x: number, y: number, z: number, r: number, bloom: RGB) {
+    const G = b.geo('fin');
+    for (let k = 0; k < 11; k++) {
+      const a = deco.next() * 6.283, e = deco.range(-0.25, 1.1), d = r * deco.range(0.35, 0.85), px = x + Math.cos(a) * Math.cos(e) * d, py = y + Math.sin(e) * d, pz = z + Math.sin(a) * Math.cos(e) * d;
+      const q = k % 3 === 0 ? 0.05 : 0.09, c: RGB = k % 3 === 0 ? bloom : mul([0.09, 0.2, 0.05], deco.range(0.7, 1.5)), base = G.pos.length / 3;
+      // Petit octaèdre à normales douces
+      for (const [i, j, l] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) { G.pos.push(px + i * q, py + j * q, pz + l * q); G.nor.push(i, j, l); G.uv.push(0, 0); G.col.push(...c); }
+      for (const [i, j, l] of [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [4, 3, 0], [1, 3, 4], [5, 3, 1], [0, 3, 5]] as const) G.idx.push(base + i, base + j, base + l);
     }
   }
 

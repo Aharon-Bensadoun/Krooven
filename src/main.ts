@@ -9,6 +9,8 @@ import { Input } from './client/input';
 import { loadSettings, Menu } from './client/menu';
 import { Quality } from './client/quality';
 import { Scenery } from './client/scenery';
+import { loadProps } from './client/props';
+import { loadMaterials } from './client/textures';
 import { Viewmodel } from './client/viewmodel';
 import { Level } from './sim/level';
 import { PORT_SALIN } from './sim/map';
@@ -37,14 +39,16 @@ async function boot() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
   renderer.autoClear = false; renderer.info.autoReset = false;
 
-  const [level, nav, bake, models] = await Promise.all([
+  const [level, nav, bake, models, materials, props] = await Promise.all([
     Level.load(PORT_SALIN), Nav.load(PORT_SALIN),
     fetch('./bake/port-salin.bin').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null),
     loadModels(settings.quality === 'basse' ? 1 : 4),
+    loadMaterials(settings.quality === 'basse' ? 2 : 8),
+    loadProps(settings.quality === 'basse' ? 1 : 4),
     document.fonts.load('400 30px "Saira Stencil One"').catch(() => null),
   ]);
   const quality = new Quality(renderer, settings.quality);
-  const scenery = new Scenery(renderer, PORT_SALIN, bake, { shadow: settings.quality === 'basse' ? 2048 : 4096, anisotropy: settings.quality === 'basse' ? 2 : 8 });
+  const scenery = new Scenery(renderer, PORT_SALIN, bake, { shadow: settings.quality === 'basse' ? 2048 : 4096, materials, props });
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.06, 700);
   const chars = new Characters(scenery, models), fx = new Effects(), vm = new Viewmodel(scenery.skyEnv.texture, models);
   scene.add(scenery.group, chars.group, fx.group);
@@ -174,11 +178,23 @@ async function boot() {
   }
 
   const stats = { frames: 0, simMs: 0, cpuMs: 0 };
+  /** Tournage (scripts/film.mjs) : le temps avance image par image, et une caméra libre peut remplacer les yeux du joueur. */
+  const film = {
+    on: false, camera: null as ((c: THREE.PerspectiveCamera, dt: number) => void) | null, tick,
+    /** Affiche l'instant présent ; a : avancement entre deux pas de simulation. */
+    dessine(dt: number, a: number) { clock += dt; acc = a * DT; draw(dt, true); },
+    start(o: { seed: number; side: typeof settings.side; difficulty: typeof settings.difficulty; mode: typeof settings.mode }) {
+      sim = new Sim(level, nav, { ...o, humans: ['Vous'] }); me = sim.players[0]; prev = sim.players.map(snap); acc = 0;
+      hud.reset(); roundReset(); hudEl.hidden = false; state = 'jeu'; menu.hide();
+    },
+  };
   function frame(now: number) {
     requestAnimationFrame(frame);
-    const dtReal = (now - last) / 1000; last = now; if (dtReal <= 0) return;
-    quality.frame(dtReal); const dt = Math.min(dtReal, 0.1), t0 = performance.now();
-    const playing = state === 'jeu'; clock += dt;
+    const dtReal = (now - last) / 1000; last = now; if (dtReal <= 0 || film.on) return;
+    quality.frame(dtReal); advance(Math.min(dtReal, 0.1));
+  }
+  function advance(dt: number) {
+    const t0 = performance.now(), playing = state === 'jeu'; clock += dt;
     if (state !== 'pause') {
       const fast = playing && !me.alive && !sim.nonstop && clock > killcamEnd && input.held('jump') ? 4 : 1;
       acc += dt * fast; let n = 0;
@@ -192,7 +208,7 @@ async function boot() {
 
   function draw(dt: number, playing: boolean) {
     const a = clamp(acc / DT, 0, 1), inGame = state !== 'accueil', V = viewed(), pv = prev[V.id];
-    const first = inGame && me.alive;
+    const first = inGame && me.alive && !film.camera;
     // Visée : on rapproche l'image et on ralentit la souris d'autant
     aim += ((first ? me.aim : 0) - aim) * (1 - Math.exp(-dt * 26)); if (aim < 0.002) aim = 0;
     const half = Math.tan((settings.fov * DEG) / 2) / lerp(1, KR7.zoom, aim * aim * (3 - 2 * aim)); input.zoom = half / Math.tan((settings.fov * DEG) / 2);
@@ -215,6 +231,7 @@ async function boot() {
       orbit += dt * 0.03; const x = Math.cos(orbit) * 30;
       camera.position.set(x, 4.6 + Math.sin(orbit * 1.7) * 1.1, -25.6 + Math.sin(orbit) * 1.6); camera.lookAt(x * 0.35 + Math.sin(orbit) * 26, 2.2, -14.5); camera.rotateY(0.24);
     }
+    film.camera?.(camera, dt);
     camera.updateMatrixWorld();
 
     sim.players.forEach((p, i) => {
@@ -227,7 +244,7 @@ async function boot() {
       q.visible = !(first && i === me.id);
     });
     chars.update(poses, dt, (i) => { const q = poses[i]; if (q.grounded) return q.y; const h = level.raycast({ x: q.x, y: q.y + 0.3, z: q.z }, { x: 0, y: -1, z: 0 }, 6); return h ? q.y + 0.3 - h.t : q.y; }, camera.position, { basse: 7, moyenne: 12, auto: 9 + 9 * quality.scale, haute: 22 }[quality.mode]);
-    fx.scale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * DEG) / 2)); fx.update(dt, camera); scenery.update(clock);
+    fx.scale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * DEG) / 2)); fx.update(dt, camera); scenery.update(clock, camera.position);
 
     renderer.info.reset(); renderer.clear(); renderer.render(scene, camera);
     if (first) {
@@ -251,7 +268,7 @@ async function boot() {
 
   if (params.has('test')) {
     // Sonde pour les tests automatiques, absente en jeu normal
-    Object.assign(window, { krooven: { get sim() { return sim; }, vm, get me() { return me; }, get state() { return state; }, input, camera, renderer, quality, stats, scenery, models, level, settings, tick, THREE } });
+    Object.assign(window, { krooven: { get sim() { return sim; }, vm, get me() { return me; }, get state() { return state; }, input, camera, renderer, quality, stats, scenery, models, level, settings, tick, THREE, film, sound, hud, fx, get prev() { return prev; } } });
   }
 }
 

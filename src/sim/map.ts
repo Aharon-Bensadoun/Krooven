@@ -5,7 +5,11 @@ export type Mat =
   | 'ocre' | 'rose' | 'creme' | 'bleu'
   | 'rouge' | 'sarcelle' | 'acier';
 
-export type SolidKind = 'box' | 'house' | 'crate' | 'container' | 'barrel' | 'ramp' | 'invisible';
+export type SolidKind = 'box' | 'house' | 'crate' | 'container' | 'barrel' | 'ramp' | 'invisible' | 'prop';
+
+/** Objets du port, modelés à part (outils/objets.py). « prop » est leur volume de collision. */
+export type PropKind = 'etal' | 'barque' | 'olivier' | 'bougainvillier' | 'tonneau' | 'casier' | 'bacs' | 'ancre' | 'corde';
+export interface Prop { kind: PropKind; x: number; y: number; z: number; yaw: number; scale: number }
 
 export interface Solid {
   kind: SolidKind;
@@ -25,6 +29,7 @@ export interface GameMap {
   name: string;
   bounds: { x0: number; z0: number; x1: number; z1: number };
   solids: Solid[];
+  props: Prop[];
   spawns: Record<Side, { pos: Vec3; yaw: number }[]>;
   sites: { zone: 'A' | 'B'; x: number; z: number; r: number }[];
   holds: Hold[];
@@ -35,14 +40,17 @@ const p = (x: number, z: number, y = 0): Vec3 => ({ x, y, z });
 
 /** « Port-Salin » : trois voies ouest-est entre le quai (nord, site A) et la halle aux poissons (sud, site B). */
 function buildPortSalin(): GameMap {
-  const s: Solid[] = [];
+  const s: Solid[] = [], props: Prop[] = [];
   const add = (kind: SolidKind, mat: Mat, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, dir?: Solid['dir']) =>
     s.push({ kind, mat, x0, y0, z0, x1, y1, z1, dir });
   const house = (mat: Mat, x0: number, z0: number, x1: number, z1: number, h: number) => add('house', mat, x0, z0, x1, z1, 0, h);
   const wall = (x0: number, z0: number, x1: number, z1: number, h: number, y0 = 0, mat: Mat = 'pierre') => add('box', mat, x0, z0, x1, z1, y0, y0 + h);
   const crate = (x: number, z: number, size = 1.2, y0 = 0) => add('crate', 'bois', x - size / 2, z - size / 2, x + size / 2, z + size / 2, y0, y0 + size);
   const container = (mat: Mat, x0: number, z0: number, x1: number, z1: number, y0 = 0) => add('container', mat, x0, z0, x1, z1, y0, y0 + 2.6);
-  const barrel = (x: number, z: number, y0 = 0) => add('barrel', 'acier', x - 0.32, z - 0.32, x + 0.32, z + 0.32, y0, y0 + 0.95);
+  const put = (kind: PropKind, x: number, z: number, yaw = 0, y = 0, scale = 1) => props.push({ kind, x, y, z, yaw, scale });
+  const barrel = (x: number, z: number, y0 = 0) => { add('barrel', 'acier', x - 0.32, z - 0.32, x + 0.32, z + 0.32, y0, y0 + 0.95); put('tonneau', x, z, (x * 7.3 + z * 3.1) % 6.28, y0); };
+  /** Objet qui arrête les joueurs et les balles : sx, sz et h donnent son volume. */
+  const solid = (kind: PropKind, x: number, z: number, sx: number, sz: number, h: number, yaw = 0, y = 0, scale = 1) => { add('prop', 'bois', x - sx / 2, z - sz / 2, x + sx / 2, z + sz / 2, y, y + h); put(kind, x, z, yaw, y, scale); };
 
   // Sol et quai
   add('box', 'sol', -56, -28.4, 56, 40, -2.5, 0);
@@ -104,7 +112,7 @@ function buildPortSalin(): GameMap {
   // Site B : la halle
   add('box', 'tuile', 13.6, 15.2, 30.4, 27.4, 4.5, 4.8);
   for (const x of [14.6, 22, 29.4]) for (const z of [16.4, 26.4]) wall(x - 0.28, z - 0.28, x + 0.28, z + 0.28, 4.5);
-  add('box', 'bois', 17.5, 19, 21, 20.2, 0, 1.05); add('box', 'bois', 23.5, 22.6, 27, 23.8, 0, 1.05);
+  solid('etal', 19.25, 19.6, 3.5, 1.2, 1.05); solid('etal', 25.25, 23.2, 3.5, 1.2, 1.05, Math.PI);
   crate(17.2, 24.4, 1.2); crate(18.4, 24.6, 1); crate(17.4, 24.5, 1, 1.2);
   container('sarcelle', 25.6, 16.6, 28, 20.6);
   barrel(21.5, 25.4); barrel(22.6, 17.2);
@@ -115,10 +123,24 @@ function buildPortSalin(): GameMap {
   // Cour des Corsaires
   container('rouge', -36, 7, -33.6, 13); crate(-34.6, -9.4, 1.4); crate(-34.9, -8, 1); crate(-42, -23, 1.4); barrel(-42.6, -21.6); crate(-42, 22.4, 1.4);
 
+  // Arbres et fleurs en pot, à l'angle des maisons
+  const H = Math.PI / 2;
+  for (const [x, z, k] of [[-29.3, -4.4, 0], [-12.7, -4.4, 1], [14.7, -4.4, 0], [-31.3, 4.4, 1], [-10.7, 4.4, 0], [11.3, 4.4, 1], [31.3, 4.4, 0], [-29.3, -14.6, 1], [-12.8, -14.6, 0], [9.3, -14.6, 0], [31.3, -14.6, 1], [-31.3, 14.6, 0], [-20.4, 14.6, 1], [2.3, 14.6, 0], [31.2, 14.6, 1],
+    [-32.3, 27.4, 1], [-12, 27.4, 0], [32.3, 27.4, 0], [-43.4, -11.3, 0], [-43.4, 9.6, 1], [43.4, -9.4, 0], [43.4, 9.6, 1]] as const) solid(k ? 'bougainvillier' : 'olivier', x, z, 0.56, 0.56, 0.62, k ? 0 : x);
+  // Matériel de pêche le long du quai et près de la halle
+  for (const [x, z, a] of [[-31, -27.3, 0.1], [-2.6, -21.9, 0.05], [31.4, -27.3, 3.2], [-15.8, 15, 3.1], [12.4, 27.3, 0.05]] as const) { add('prop', 'bois', x - 0.8, z - 0.475, x + 0.8, z + 0.475, 0, 0.5); put('casier', x - 0.42, z, a); put('casier', x + 0.44, z + 0.05, a + 0.22); }
+  for (const [x, z, a, n] of [[-38.2, -27.4, 0.1, 2], [10.4, -27.4, 0, 1], [36.4, -27.4, 0.2, 2], [31.5, 21.2, H, 1]] as const) for (let k = 0; k < n; k++) solid('casier', x, z, k ? 0.6 : a === H ? 0.55 : 0.85, a === H ? 0.85 : 0.55, 0.42, a + k * 0.3, k * 0.42);
+  put('casier', -42, -23, 0.5, 1.4); put('casier', 12.6, -26.8, 1.2, 1.4); put('casier', 3.5, 26.8, 0.3, 1.4); put('corde', 41, 25.4, 0, 1.4); put('corde', -42, 22.4, 0, 1.4);
+  for (const [x, z, a] of [[2, -27.3, 0.1], [12.2, 14.7, 0], [24.6, 27.2, 0.05], [28.9, 21.6, H], [-20.4, -16.8, 0.1], [-27.6, 27.4, 0]] as const) solid('bacs', x, z, a === H ? 0.6 : 0.8, a === H ? 0.8 : 0.6, 0.8, a);
+  for (const x of [-35.2, -23.2, 4.8, 16.8, 32.8]) put('corde', x, -27.45, x);
+  solid('ancre', -42.9, -14.6, 0.9, 0.9, 1.1, H); solid('ancre', 33.2, -24.9, 0.9, 0.9, 1.1, 0.3); solid('ancre', 42.9, 15, 0.9, 0.9, 1.1, -H);
+  // Barques tirées au sec
+  solid('barque', -37, -17.6, 4.1, 1.5, 0.95, 0, 0, 0.88); solid('barque', 38, -23.6, 4.1, 1.5, 0.95, Math.PI, 0, 0.88);
+
   return {
     name: 'Port-Salin',
     bounds: { x0: -44, z0: -28, x1: 44, z1: 28 },
-    solids: s,
+    solids: s, props,
     spawns: {
       corsaires: [0, -2.6, 2.6, -5.2, 5.2].map((z, i) => ({ pos: p(-41.6 + (i === 0 ? 3.6 : 0), z), yaw: -Math.PI / 2 })),
       vigie: [1.6, -1, 4.2, -3.6, 6.8].map((z, i) => ({ pos: p(42.2 - (i === 0 ? 3.6 : 0), z), yaw: Math.PI / 2 })),

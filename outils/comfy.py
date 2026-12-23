@@ -7,6 +7,13 @@ def post(prompt):
     try: return json.load(urllib.request.urlopen(r))['prompt_id']
     except urllib.error.HTTPError as e: sys.exit(e.read().decode()[:3000])
 
+def reprend(prompt):
+    """Comme post, mais retrouve un travail identique déjà fait ou en attente au lieu de le relancer."""
+    lit = lambda u: json.load(urllib.request.urlopen(API + u)); q = lit('/queue'); faits = lit('/history?max_items=200')
+    for pid, p in [(i, h['prompt'][2]) for i, h in faits.items() if h['status'].get('status_str') == 'success'] + [(e[1], e[2]) for e in q['queue_running'] + q['queue_pending']]:
+        if {k: v['inputs'] for k, v in p.items()} == {k: v['inputs'] for k, v in prompt.items()}: return pid
+    return post(prompt)
+
 def wait(pid, limit=600):
     t = time.time()
     while time.time() - t < limit:

@@ -39,18 +39,25 @@ export function bakeLight(level: Level, rays: number, part = 0, parts = 1): Uint
     for (let k = 0; k < 3; k++) acc[k] += a[k] * (SUN_COLOR[k] * sun + 0.2);
   };
 
+  // Les petites pièces (fers, volets, fleurs) se contentent de moins de rayons, et les sommets voisins partagent leur calcul
+  const small = new Set<Group>(['peint', 'fin', 'volet', 'verre', 'taille']), seen = new Map<string, number>();
   let w = 8;
   for (const g of names) {
-    const G = world[g]!, push = g === 'tole' ? 0.13 : 0.05; // la tôle est en retrait dans son volume de collision
+    seen.clear();
+    const G = world[g]!, fine = small.has(g) ? 7 : 40, push = g === 'tole' ? 0.13 : 0.05; // la tôle est en retrait dans son volume de collision
     for (let i = 0; i < G.pos.length; i += 3) {
       if ((((w - 8) / 3) >> 6) % parts !== part) { w += 3; continue; }
       const nx = G.nor[i], ny = G.nor[i + 1], nz = G.nor[i + 2];
+      const key = [G.pos[i], G.pos[i + 1], G.pos[i + 2]].map((v) => Math.round(v * fine)).join() + [nx, ny, nz].map((v) => Math.round(v * 6)).join();
+      const known = seen.get(key);
+      if (known) { out.copyWithin(w, known, known + 3); w += 3; continue; }
+      seen.set(key, w);
       o.x = G.pos[i] + nx * push; o.y = G.pos[i + 1] + ny * push; o.z = G.pos[i + 2] + nz * push;
       const s = nz >= 0 ? 1 : -1, a = -1 / (s + nz), b = nx * ny * a;
       const tx = 1 + s * nx * nx * a, ty = s * b, tz = -s * nx, bx = b, by = s + ny * ny * a, bz = -ny;
       const acc = [0, 0, 0], rot = ((i * 0.618034) % 1) * Math.PI * 2;
       const far = Math.abs(o.x) > 57 || Math.abs(o.z) > 42; // phare et digue : pas besoin de finesse
-      const N = far ? 16 : rays;
+      const N = far ? 16 : small.has(g) ? Math.ceil(rays * 0.5) : rays;
       for (let k = 0; k < N; k++) {
         const u = (k + 0.5) / N, ph = k * 2.399963 + rot, r = Math.sqrt(u), c = Math.sqrt(1 - u);
         const lx = Math.cos(ph) * r, ly = Math.sin(ph) * r;

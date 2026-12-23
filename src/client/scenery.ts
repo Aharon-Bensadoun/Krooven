@@ -1,10 +1,14 @@
 import * as THREE from 'three';
-import type { GameMap } from '../sim/map';
+import type { GameMap, Prop } from '../sim/map';
 import { GRID_STEP, SCALE } from '../world/bake';
 import { buildWorld, worldHash, type Group } from '../world/build';
 import { SKY_GLSL, SUN, SUN_COLOR } from '../world/sky';
-import { makeNoise, makeTexture } from './textures';
+import { Life } from './life';
+import { mergeProps, type PropSet } from './props';
+import { makeNoise, type Materials } from './textures';
 
+/** Quartiers du décor (x, z), et distance au-delà de laquelle les pièces fines ne se voient plus, en mètres. */
+const BLOCK = [44, 40], FINE = { block: 22, reach: 42 };
 export const SUN_DIR = new THREE.Vector3(SUN.x, SUN.y, SUN.z);
 
 /** Brume dorée vers le soleil, bleutée à l'opposé. Partagée par tous les matériaux du monde. */
@@ -13,7 +17,7 @@ vec3 hazeColor(vec3 d) { float s = max(0.0, dot(d, vec3(${SUN.x.toFixed(5)}, ${S
 const FOG_APPLY = /* glsl */ `
 { vec3 toP = vWPos - cameraPosition; float d = length(toP); float f = 1.0 - exp(-d * d * 0.00006 - d * 0.0011); gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor(toP / max(d, 0.001)), f * 0.85); }`;
 
-interface PatchOpts { wet?: boolean; glass?: boolean; instanced?: boolean; skinned?: { value: THREE.Color } }
+interface PatchOpts { wet?: boolean; glass?: boolean; round?: boolean; instanced?: boolean; skinned?: { value: THREE.Color } }
 
 export class Scenery {
   readonly group = new THREE.Group();
@@ -23,24 +27,29 @@ export class Scenery {
   readonly skyEnv: THREE.WebGLCubeRenderTarget;
   private skyBox: THREE.WebGLCubeRenderTarget;
   private time = { value: 0 };
+  private fine: THREE.Mesh[] = [];
+  private life = new Life(SUN_DIR);
   private boats: { mesh: THREE.Object3D; ph: number }[] = [];
   private grid: Uint8Array | null = null;
   private gw = 0;
   bakeOk = false;
 
-  constructor(private renderer: THREE.WebGLRenderer, readonly map: GameMap, bake: Uint8Array | null, opts: { shadow: number; anisotropy: number }) {
+  constructor(private renderer: THREE.WebGLRenderer, readonly map: GameMap, bake: Uint8Array | null, opts: { shadow: number; materials: Materials; props: PropSet }) {
     this.sun = new THREE.DirectionalLight(new THREE.Color(...SUN_COLOR), Math.PI);
     this.skyBox = this.renderSky(1024, THREE.UnsignedByteType, true);
     this.skyEnv = this.renderSky(128, THREE.HalfFloatType, false);
-    this.buildWorldMeshes(bake, opts.anisotropy);
+    this.buildWorldMeshes(bake, opts.materials);
     this.buildSkyMesh();
     this.buildSea();
-    this.buildBoats();
+    this.buildProps(opts.props);
+    this.buildBoats(opts.props);
     this.setupShadow(opts.shadow);
+    this.group.add(this.life.group);
   }
 
-  update(t: number) {
-    this.time.value = t;
+  update(t: number, eye: THREE.Vector3) {
+    this.time.value = t; this.life.update(t, eye);
+    for (const m of this.fine) m.visible = this.renderer.shadowMap.needsUpdate || m.geometry.boundingBox!.distanceToPoint(eye) < FINE.reach;
     for (const b of this.boats) {
       b.mesh.position.y = -1.62 + Math.sin(t * 0.9 + b.ph) * 0.07;
       b.mesh.rotation.z = Math.sin(t * 0.7 + b.ph * 2) * 0.035; b.mesh.rotation.x = Math.sin(t * 0.55 + b.ph) * 0.02;
@@ -67,7 +76,7 @@ export class Scenery {
   /** Greffe la lumière précalculée, l'eau et la brume sur un matériau Lambert. */
   patch(m: THREE.MeshLambertMaterial, o: PatchOpts = {}): THREE.MeshLambertMaterial {
     m.fog = false;
-    m.customProgramCacheKey = () => `krooven-${o.wet ? 'w' : ''}${o.glass ? 'g' : ''}${o.instanced ? 'i' : ''}${o.skinned ? 's' : ''}`;
+    m.customProgramCacheKey = () => `krooven-${o.wet ? 'w' : ''}${o.glass ? 'g' : ''}${o.instanced ? 'i' : ''}${o.skinned ? 's' : ''}${o.round ? 'r' : ''}`;
     m.onBeforeCompile = (s) => {
       s.uniforms.uSky = { value: this.skyEnv.texture };
       s.uniforms.uNoise = { value: this.noise };
@@ -85,12 +94,14 @@ export class Scenery {
         float water = 0.0;
         if (flatUp > 0.5) {
           float n = texture2D(uNoise, vWPos.xz * 0.031).r * 0.72 + texture2D(uNoise, vWPos.zx * 0.13).g * 0.36;
-          water = smoothstep(0.535, 0.575, n - (tex.a - 0.75) * 0.07);
+          water = smoothstep(0.535, 0.575, n - (smoothstep(0.03, 0.2, dot(tex.rgb, vec3(0.3, 0.5, 0.2))) - 0.75) * 0.09); // l'eau reste d'abord dans les joints, plus sombres
           diffuseColor.rgb *= mix(0.62, 0.3, water);
         }`);
-      f = f.replace('#include <aomap_fragment>', o.skinned
+      // Formes rondes en peu de triangles : on fond la limite entre soleil et ombre propre, sinon elle est hachée
+      const fondu = o.round ? ` reflectedLight.directDiffuse *= smoothstep(0.04, 0.42, dot(normalize(vWNor), vec3(${SUN_DIR.toArray().map((v) => v.toFixed(4)).join(', ')})));` : '';
+      f = f.replace('#include <aomap_fragment>', fondu + (o.skinned
         ? 'vec3 wN = inverseTransformDirection(normal, viewMatrix); reflectedLight.indirectDiffuse = vBake * (0.8 + 0.38 * wN.y) * diffuseColor.rgb;'
-        : 'reflectedLight.indirectDiffuse = vBake * diffuseColor.rgb;');
+        : 'reflectedLight.indirectDiffuse = vBake * diffuseColor.rgb;'));
       let extra = '';
       if (o.wet) extra = /* glsl */ `
         if (flatUp > 0.5) {
@@ -119,7 +130,7 @@ export class Scenery {
     return m;
   }
 
-  private buildWorldMeshes(bake: Uint8Array | null, anisotropy: number) {
+  private buildWorldMeshes(bake: Uint8Array | null, materials: Materials) {
     const world = buildWorld(this.map), names = Object.keys(world).sort() as Group[];
     const total = names.reduce((n, g) => n + world[g]!.pos.length / 3, 0);
     const B = this.map.bounds, cells = Math.round((B.x1 - B.x0) / GRID_STEP) * Math.round((B.z1 - B.z0) / GRID_STEP);
@@ -139,11 +150,25 @@ export class Scenery {
       const light = this.bakeOk ? new Uint8Array(bake!.buffer, bake!.byteOffset + at, n * 3).slice() : new Uint8Array(n * 3).fill(80);
       geo.setAttribute('bake', new THREE.BufferAttribute(light, 3, true));
       at += n * 3;
-      geo.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(G.idx, 1) : new THREE.Uint16BufferAttribute(G.idx, 1));
-      const mat = this.patch(new THREE.MeshLambertMaterial({ map: makeTexture(g, anisotropy), vertexColors: true }), { wet: g === 'sol' || g === 'quai', glass: g === 'verre' });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = g !== 'verre'; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
-      this.group.add(mesh);
+      const mat = this.patch(new THREE.MeshLambertMaterial({ map: materials[g] ?? null, vertexColors: true }), { wet: g === 'sol' || g === 'quai', glass: g === 'verre' });
+      // Un morceau par quartier, sur les mêmes sommets : ce qui est hors du champ de vision n'est pas dessiné
+      const cells = new Map<number, number[]>(), P = G.pos, [bx, bz] = g === 'fin' ? [FINE.block, FINE.block] : BLOCK;
+      for (let t = 0; t < G.idx.length; t += 3) {
+        const a = G.idx[t] * 3, key = Math.floor(P[a] / bx) * 100 + Math.floor(P[a + 2] / bz);
+        let c = cells.get(key); if (!c) cells.set(key, c = []);
+        c.push(G.idx[t], G.idx[t + 1], G.idx[t + 2]);
+      }
+      for (const idx of cells.values()) {
+        const part = new THREE.BufferGeometry(), box = new THREE.Box3(), v = new THREE.Vector3();
+        for (const k in geo.attributes) part.setAttribute(k, geo.attributes[k]);
+        part.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+        for (const i of idx) box.expandByPoint(v.fromArray(P, i * 3));
+        part.boundingBox = box; part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+        const mesh = new THREE.Mesh(part, mat);
+        mesh.castShadow = g !== 'verre'; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
+        this.group.add(mesh);
+        if (g === 'fin') this.fine.push(mesh);
+      }
     }
   }
 
@@ -247,43 +272,23 @@ export class Scenery {
   }
 
   /** Pointus marseillais amarrés au quai. */
-  private buildBoats() {
-    const hull = (c: THREE.Color, trim: THREE.Color) => {
-      const pos: number[] = [], col: number[] = [], idx: number[] = [], rows = 12, prof = [[0, 0], [0.55, 0.12], [0.92, 0.45], [1, 0.8], [1.02, 0.95], [0.86, 0.95], [0.8, 0.55], [0, 0.5]];
-      for (let i = 0; i <= rows; i++) {
-        const t = (i / rows) * 2 - 1, w = Math.pow(1 - Math.pow(Math.abs(t), 2.4), 0.7) * 1.05 + 0.02, sheer = 0.45 * t * t;
-        for (const s of [1, -1]) prof.forEach(([x, y], k) => {
-          pos.push(x * w * s, y * 0.95 + sheer * (y > 0.3 ? 1 : 0.5) - 0.3, t * 2.9);
-          const q = k >= 5 ? new THREE.Color(0.28, 0.17, 0.09) : k === 4 || k === 3 ? trim : c; col.push(q.r, q.g, q.b);
-        });
-      }
-      const n = prof.length, W = n * 2;
-      for (let i = 0; i < rows; i++) for (let s = 0; s < 2; s++) for (let k = 0; k < n - 1; k++) {
-        const a = i * W + s * n + k, b = a + 1, d = a + W, e = d + 1;
-        if (s === 0) idx.push(a, b, e, a, e, d); else idx.push(a, e, b, a, d, e);
-      }
-      const add = (g: THREE.BufferGeometry, x: number, y: number, z: number, q: THREE.Color) => {
-        g.translate(x, y, z); const b = pos.length / 3, p = g.attributes.position;
-        for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); col.push(q.r, q.g, q.b); }
-        for (const i of g.index!.array) idx.push(b + i);
-      };
-      add(new THREE.CylinderGeometry(0.035, 0.05, 3.4, 7), 0, 1.7, -0.3, new THREE.Color(0.35, 0.2, 0.1));
-      add(new THREE.CylinderGeometry(0.03, 0.04, 3.6, 7).rotateX(1.05), 0, 2.5, 0.3, new THREE.Color(0.35, 0.2, 0.1));
-      add(new THREE.CylinderGeometry(0.11, 0.13, 2.9, 7).rotateX(1.05), 0, 2.42, 0.35, new THREE.Color(0.75, 0.66, 0.5));
-      add(new THREE.BoxGeometry(0.8, 0.5, 1.0), 0, 0.55, 1.2, c);
-      add(new THREE.BoxGeometry(0.95, 0.07, 1.15), 0, 0.83, 1.2, trim);
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
-      g.computeVertexNormals();
-      return g;
-    };
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x20242c });
-    mat.fog = false;
-    const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
-    const kinds = [hull(C(0.7, 0.66, 0.56), C(0.08, 0.28, 0.42)), hull(C(0.06, 0.25, 0.36), C(0.75, 0.42, 0.1)), hull(C(0.55, 0.1, 0.06), C(0.75, 0.7, 0.6))];
+  /** Tonneaux, étals, pots, filets… : un seul dessin par quartier. */
+  private buildProps(set: PropSet) {
+    const mat = this.patch(new THREE.MeshLambertMaterial({ map: set.map }), { round: true }), cells = new Map<string, Prop[]>();
+    for (const p of this.map.props) { const k = `${Math.floor(p.x / BLOCK[0])} ${Math.floor(p.z / BLOCK[1])}`; cells.set(k, [...(cells.get(k) ?? []), p]); }
+    for (const list of cells.values()) {
+      const g = mergeProps(list, set, (x, z, out) => this.ambient(x, z, out)); if (!g) continue;
+      const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m);
+    }
+  }
+
+  /** Barques amarrées le long du quai. */
+  private buildBoats(set: PropSet) {
+    const hull = set.shapes.barque; if (!hull) return;
+    const mat = new THREE.MeshLambertMaterial({ map: set.map, emissiveMap: set.map, emissive: 0x6a6c78 }), tints = [0xffffff, 0xffd9b8, 0xc4dcff].map((c) => { const m = mat.clone(); m.color.set(c); m.emissive.multiply(m.color); return m; });
     [[-33, -31.6, 0.1], [-20.5, -31.8, -0.12], [-3, -31.4, 0.06], [8.5, -31.9, 0.2], [25, -31.6, -0.05], [37, -32.4, 0.3], [-9, -44, 1.1], [18, -58, 0.6]].forEach(([x, z, r], i) => {
-      const o = new THREE.Group(), b = new THREE.Mesh(kinds[i % 3], mat);
-      b.rotation.y = Math.PI / 2 + r; b.scale.setScalar(1.15); o.add(b); o.position.set(x, -1.62, z);
+      const o = new THREE.Group(), b = new THREE.Mesh(hull, tints[i % 3]);
+      b.rotation.y = r + (i % 2 ? Math.PI : 0); b.scale.setScalar(1.35); b.position.y = -0.72; o.add(b); o.position.set(x, -1.62, z);
       this.group.add(o); this.boats.push({ mesh: o, ph: i * 1.7 });
     });
   }

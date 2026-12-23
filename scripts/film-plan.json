@@ -1,0 +1,9 @@
+[
+  {"nom": "1-survol", "bande": "quai-corsaires-non-301", "de": 700, "sec": 3.6333333333333333, "camera": "rail", "reperes": [[0, [-25.5, -0.2, -39], [-16, 0.8, -29], 46], [0.42, [-17, 1.6, -36.5], [-1, 2.6, -20], 50], [1, [-1, 7.6, -31.5], [16, 2.6, -11], 58]], "volume": 0.35},
+  {"nom": "2-rue", "bande": "est-vigie-non-904", "de": 2063, "sec": 3.6333333333333333},
+  {"nom": "3-zoom", "bande": "est-vigie-loin-904", "de": 1068, "sec": 3.65, "ralenti": [[0, 1], [0.72, 1], [0.95, 0.16], [1.75, 0.16], [2.1, 0.8], [3.64, 1]]},
+  {"nom": "4-course", "bande": "rue-corsaires-non-802", "de": 440, "sec": 1.8166666666666667, "camera": "suit", "suivi": {"recul": -3.4, "haut": 0.7, "cote": -1.2, "devant": 0, "vise": 1.15, "ouverture": 56, "tour": 0.8}},
+  {"nom": "5-quai", "bande": "quai-corsaires-toujours-702", "de": 2518, "sec": 1.8166666666666667},
+  {"nom": "6-rafale", "bande": "est-vigie-loin-907", "de": 2693, "sec": 1.8166666666666667},
+  {"nom": "7-fin", "bande": "quai-corsaires-toujours-705", "de": 1400, "sec": 3.6333333333333333, "camera": "rail", "reperes": [[0, [13, 1.6, -24], [22, 1.6, -20], 60], [0.4, [6, 5.5, -29], [16, 1.2, -18], 56], [1, [-14, 19, -51], [0, 2.4, -8], 50]], "volume": 0.4}
+]

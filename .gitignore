@@ -4,3 +4,7 @@ dist/
 captures/
 .vite/
 __pycache__/
+film/media/
+film/.hyperframes/
+film/renders/
+film/snapshots/

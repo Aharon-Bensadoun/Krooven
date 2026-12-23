@@ -66,6 +66,8 @@ Style retenu : **dessin animé**, comme les personnages. Demandée le 23 décemb
 4. **Fumée** : un fumigène à lancer, dont la fumée arrête la vue des bots et que les balles trouent.
 5. **Sons** : tirs, pas selon le sol, impacts, ambiance de port.
 
+État au 24 décembre 2026 : matières et décor faits (points 1 et 2), poussière dorée et mouettes en place. Restent la lumière finale, la fumée, les sons, et la mesure de fluidité sur une puce Intel libre.
+
 Terminée quand :
 
 - Des vues comparées avant / après de chaque voie et de chaque site montrent un décor du même style que les personnages, sans raccord ni trou visible.
