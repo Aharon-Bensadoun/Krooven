@@ -56,6 +56,23 @@ On s'arrête à la fin de l'étape 1 pour essayer le jeu : on ne continue que si
 - Des tests automatiques couvrent déplacement, tir et règles de manche.
 - Un `README.md` court explique comment lancer et jouer.
 
+### Étape 2 : contenu et fin
+
+Style retenu : **dessin animé**, comme les personnages. Demandée le 23 décembre 2026, à commencer après la partie complète de contrôle de l'étape 1.
+
+1. **Matières** : pavés, enduits, pierre, bois, tuiles, tôle repeints dans le style des personnages, avec relief, raccords invisibles.
+2. **Décor** : façades moins plates (corniches, balcons, enseignes, lampadaires), vrais objets de port (caisses, tonneaux, filets, étals, pots, barques) à la place des formes brutes.
+3. **Lumière** : ombres de contact, rayons et poussière dans le soleil, couleurs finales.
+4. **Fumée** : un fumigène à lancer, dont la fumée arrête la vue des bots et que les balles trouent.
+5. **Sons** : tirs, pas selon le sol, impacts, ambiance de port.
+
+Terminée quand :
+
+- Des vues comparées avant / après de chaque voie et de chaque site montrent un décor du même style que les personnages, sans raccord ni trou visible.
+- Les collisions, les lignes de vue et les 24 tests restent justes ; la fumée a ses propres tests.
+- 60 images/s tenues sur l'Intel Iris Xe en 1080p, fumée comprise, et moins de 40 Mo à charger, mesurés après coup.
+- Une partie complète se joue avec de vraies entrées, sans erreur.
+
 ## Machine et outils
 
 - Windows 11, i7-1165G7 (4 cœurs), 16 Go de RAM, RTX A6000 48 Go, Intel Iris Xe.
