@@ -12,7 +12,7 @@ const BLOCK = [44, 40], FINE = { block: 22, reach: 42 };
 export const SUN_DIR = new THREE.Vector3(SUN.x, SUN.y, SUN.z);
 
 /** Brume dorée vers le soleil, bleutée à l'opposé. Partagée par tous les matériaux du monde. */
-const FOG_PARS = /* glsl */ `
+export const FOG_PARS = /* glsl */ `
 vec3 hazeColor(vec3 d) { float s = max(0.0, dot(d, vec3(${SUN.x.toFixed(5)}, ${SUN.y.toFixed(5)}, ${SUN.z.toFixed(5)}))); return mix(vec3(0.62, 0.61, 0.68), vec3(0.97, 0.72, 0.5), s * s); }`;
 const FOG_APPLY = /* glsl */ `
 { vec3 toP = vWPos - cameraPosition; float d = length(toP); float f = 1.0 - exp(-d * d * 0.00006 - d * 0.0011); gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor(toP / max(d, 0.001)), f * 0.85); }`;

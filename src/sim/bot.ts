@@ -2,6 +2,7 @@ import { clamp, DEG, dist2D, dist3D, lookDir, pitchTo, Rng, v3, wrapAngle, yawTo
 import type { Hold, Zone } from './map';
 import type { Player } from './player';
 import type { Sim } from './sim';
+import { aimToss } from './smoke';
 import { Btn, type Cmd, type Vec3 } from './types';
 import { KR7, recoilAt } from './weapon';
 
@@ -81,6 +82,13 @@ export class BotBrain {
   private dodgeDir = 1;
   private jumpUntil = 0;
 
+  /** Point à enfumer, abandonné à `smokeEnd` si l'occasion passe. */
+  private smokeAt: Vec3 | null = null;
+  private smokeEnd = 0;
+  private smokeAsked = 0;
+  /** Tire au jugé dans la fumée où l'ennemi vient de disparaître. */
+  private sprayUntil = 0;
+
   constructor(seed: number, private skill: Skill) { this.rng = new Rng(seed); }
 
   /** Début de manche : l'équipe donne une zone, le bot choisit sa façon d'y aller. */
@@ -88,6 +96,7 @@ export class BotBrain {
     this.visible.clear(); this.known.clear();
     this.target = null; this.noise = null; this.path = null; this.goal = null;
     this.stuckN = 0; this.stuckAt = 0; this.dodgeUntil = 0; this.jumpUntil = 0; this.pauseUntil = 0;
+    this.smokeAt = null; this.smokeAsked = 0; this.sprayUntil = 0;
     this.nextLook = sim.time + this.rng.next() * 0.1;
     this.lastIntel = sim.time;
     if (hunting) { this.startAt = 0; this.hunt(sim, me); }
@@ -123,6 +132,7 @@ export class BotBrain {
     const c = this.cmd, now = sim.time;
     c.fwd = 0; c.side = 0; c.buttons = 0; c.yaw = me.yaw; c.pitch = me.pitch;
     if (now >= this.nextLook) { this.look(sim, me); this.nextLook = now + 0.09; }
+    if (this.smokeAt && this.tossSmoke(sim, me, dt)) return c;
     if (this.target && this.target.alive) this.fight(sim, me, this.target, dt);
     else this.roam(sim, me, dt);
     return c;
@@ -141,7 +151,7 @@ export class BotBrain {
       const d = dist3D(eye, head);
       const dot = ((head.x - eye.x) * fwd.x + (head.y - eye.y) * fwd.y + (head.z - eye.z) * fwd.z) / Math.max(d, 0.01);
       const seen = (dot > cosFov || d < 1.8) &&
-        (sim.level.clear(eye, head) || sim.level.clear(eye, { x: e.pos.x, y: e.pos.y + 1.0, z: e.pos.z }));
+        (sim.sees(eye, head) || sim.sees(eye, { x: e.pos.x, y: e.pos.y + 1.0, z: e.pos.z }));
       if (!seen) { this.visible.delete(e.id); continue; }
       if (!this.visible.has(e.id)) this.visible.set(e.id, now);
       this.known.set(e.id, { pos: { ...e.pos }, t: now });
@@ -161,7 +171,11 @@ export class BotBrain {
         this.burst = 0; this.nextErr = 0;
       } else if (had && had.alive) {
         const k = this.known.get(had.id);
-        if (k) { this.noise = { ...k }; this.alertUntil = now + 2.5; }
+        if (k) {
+          this.noise = { ...k }; this.alertUntil = now + 2.5;
+          const chest = { x: k.pos.x, y: k.pos.y + 1.2, z: k.pos.z };
+          if (this.skill.strafes && sim.smoke.blocks(eye, chest, now) && this.rng.next() < 0.6) this.sprayUntil = now + this.rng.range(0.35, 0.9);
+        }
         this.path = null;
       }
     }
@@ -205,6 +219,9 @@ export class BotBrain {
       }
     }
 
+    // Mal en point ou chargeur vide à découvert : un rideau de fumée devant soi
+    if ((me.hp < 45 || me.ammo === 0) && d > 11) this.askSmoke(sim, me, { x: me.pos.x + ((e.pos.x - me.pos.x) / d) * 6, y: me.pos.y, z: me.pos.z + ((e.pos.z - me.pos.z) / d) * 6 }, 0.6);
+
     // Placement : on se fige pour tirer loin, on se décale entre les rafales et pendant le rechargement
     const reloading = me.reloadEnd > 0 || me.ammo === 0;
     if (sk.strafes && (now < this.pauseUntil || reloading || d < 7)) {
@@ -218,6 +235,27 @@ export class BotBrain {
     if (this.crouchFight && d > 10 && c.side === 0 && !reacting) c.buttons |= Btn.Crouch;
   }
 
+  // --- Fumigène -------------------------------------------------------------
+
+  /** Envisage un fumigène : assez près, ciel dégagé, et pas déjà trop de fumée dans le quartier. */
+  private askSmoke(sim: Sim, me: Player, at: Vec3, chance: number) {
+    const now = sim.time, f = sim.smoke, d = dist2D(at, me.pos);
+    if (!this.skill.strafes || me.smokes === 0 || this.smokeAt || now < this.smokeAsked) return;
+    this.smokeAsked = now + 4;
+    if (d < 4 || d > 19 || f.clouds.length + f.grenades.length >= 3 || [...f.clouds, ...f.grenades].some((c) => dist2D(c.pos, at) < 9)) return;
+    if (this.rng.next() > chance || !sim.level.clear(me.eye(), { x: at.x, y: at.y + 2.6, z: at.z })) return;
+    this.smokeAt = { ...at }; this.smokeEnd = now + 1.4;
+  }
+
+  /** Se tourne et lance. Renvoie faux quand c'est fini : le bot reprend son arme. */
+  private tossSmoke(sim: Sim, me: Player, dt: number): boolean {
+    const a = aimToss(me.eye(), this.smokeAt!);
+    if (me.smokes === 0 || sim.time > this.smokeEnd) { this.smokeAt = null; return false; }
+    this.turn(me, a.yaw, a.pitch, dt, 1);
+    if (me.tossAt > 0 || (Math.abs(wrapAngle(a.yaw - me.yaw)) < 0.06 && Math.abs(a.pitch - me.pitch) < 0.06)) this.cmd.buttons |= Btn.Smoke;
+    return true;
+  }
+
   // --- Déplacement hors combat ---------------------------------------------
 
   private roam(sim: Sim, me: Player, dt: number) {
@@ -228,6 +266,7 @@ export class BotBrain {
     if (this.noise && now < this.alertUntil && now - this.noise.t < 2.5) {
       const q = { x: this.noise.pos.x, y: this.noise.pos.y + 1.35, z: this.noise.pos.z };
       this.turn(me, yawTo(me.pos, q), pitchTo(me.eye(), q), dt, 0.9);
+      if (now < this.sprayUntil && me.ammo > 6 && Math.abs(wrapAngle(yawTo(me.pos, q) - me.yaw)) < 0.12) { c.buttons |= Btn.Fire; c.buttons &= ~Btn.Reload; }
       if (this.mode === 'hold' || now < this.alertUntil - 1.2) { this.separate(sim, me); return; }
     }
 
@@ -274,7 +313,12 @@ export class BotBrain {
 
     if (this.mode === 'route' && arrived) {
       this.routeI++;
-      if (this.routeI < this.route.length) this.setGoal(sim, me, this.route[this.routeI]);
+      if (this.routeI < this.route.length) {
+        this.setGoal(sim, me, this.route[this.routeI]);
+        // Dernière ligne droite : on aveugle les défenseurs avant d'entrer sur le site
+        const s = this.route[this.route.length - 1];
+        if (this.routeI === this.route.length - 1) this.askSmoke(sim, me, { x: s.x + 4, y: s.y, z: s.z * 0.9 }, 0.7);
+      }
       else {
         // Site atteint : on le tient un moment face aux défenseurs
         const site = this.route[this.route.length - 1];
@@ -297,7 +341,7 @@ export class BotBrain {
     this.mode = 'hunt'; this.hold = null;
     const intel = sim.intel[me.team];
     if (intel && sim.time - intel.t < 12 && dist2D(intel.pos, me.pos) > 4 && (!sim.nonstop || this.rng.next() < 0.55)) { // en continu, une partie contourne au lieu de suivre le groupe
-      this.setGoal(sim, me, intel.pos); return; }
+      this.setGoal(sim, me, intel.pos); this.askSmoke(sim, me, intel.pos, 0.3); return; }
     const far = sim.level.map.holds.filter((h) => dist2D(h.pos, me.pos) > 8);
     this.setGoal(sim, me, this.rng.pick(far).pos);
   }

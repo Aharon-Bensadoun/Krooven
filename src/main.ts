@@ -9,6 +9,7 @@ import { Input } from './client/input';
 import { loadSettings, Menu } from './client/menu';
 import { Quality } from './client/quality';
 import { Scenery } from './client/scenery';
+import { SmokeView } from './client/smoke';
 import { loadProps } from './client/props';
 import { loadMaterials } from './client/textures';
 import { Viewmodel } from './client/viewmodel';
@@ -18,6 +19,7 @@ import { clamp, DEG, lerp, wrapAngle } from './sim/math';
 import { Nav } from './sim/nav';
 import type { Player } from './sim/player';
 import { DT, NONSTOP, Sim } from './sim/sim';
+import { SMOKE } from './sim/smoke';
 import type { Cmd, Vec3 } from './sim/types';
 import { KR7, recoilAt, spreadAngle } from './sim/weapon';
 import { SUN } from './world/sky';
@@ -51,7 +53,8 @@ async function boot() {
   const scenery = new Scenery(renderer, PORT_SALIN, bake, { shadow: settings.quality === 'basse' ? 2048 : 4096, materials, props });
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.06, 700);
   const chars = new Characters(scenery, models), fx = new Effects(), vm = new Viewmodel(scenery.skyEnv.texture, models);
-  scene.add(scenery.group, chars.group, fx.group);
+  const smoke = new SmokeView(level, scenery, settings.quality === 'basse' ? 3 : 5);
+  scene.add(scenery.group, chars.group, fx.group, smoke.group);
   const sound = new Sound(), input = new Input(canvas), hud = new Hud(hudEl, PORT_SALIN), menu = new Menu(menuEl, settings);
   sound.volume = settings.volume; input.sens = settings.sens;
 
@@ -150,6 +153,10 @@ async function boot() {
       case 'land': if (e.id === me.id) vm.landed(e.speed); if (playing) { if (e.id === viewId) sound.ui('land', clamp(e.speed * 0.05, 0.1, 0.5)); else sound.at('land', e.pos, 1, 1, muffled(e.pos), 3); } break;
       case 'reload': if (playing) sound.reload(e.id === viewId ? null : sim.players[e.id].pos); break;
       case 'empty': if (e.id === viewId) sound.ui('empty', 0.5); break;
+      case 'toss': if (playing) { if (e.id === viewId) sound.ui('toss', 0.5); else sound.at('toss', e.pos, 0.8, 1, muffled(e.pos), 2.5); } break;
+      case 'bounce': if (playing) sound.at('clink', e.pos, clamp(e.speed * 0.12, 0.15, 0.9), 1, muffled(e.pos), 3); break;
+      case 'splash': fx.splash(e.pos); if (playing) sound.at('splash', e.pos, 0.9, 1, muffled(e.pos), 4); break;
+      case 'smoke': fx.pop(e.pos); if (playing) sound.smoke(e.pos, muffled(e.pos)); break;
       case 'round-start': roundReset(); if (playing) announceRound(); break;
       case 'round-live': if (playing) sound.bells(1, 1.12); break;
       case 'round-end': {
@@ -245,11 +252,12 @@ async function boot() {
     });
     chars.update(poses, dt, (i) => { const q = poses[i]; if (q.grounded) return q.y; const h = level.raycast({ x: q.x, y: q.y + 0.3, z: q.z }, { x: 0, y: -1, z: 0 }, 6); return h ? q.y + 0.3 - h.t : q.y; }, camera.position, { basse: 7, moyenne: 12, auto: 9 + 9 * quality.scale, haute: 22 }[quality.mode]);
     fx.scale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * DEG) / 2)); fx.update(dt, camera); scenery.update(clock, camera.position);
+    smoke.update(sim.smoke, sim.time, acc, camera.position, clock, (p) => fx.wisp(p));
 
     renderer.info.reset(); renderer.clear(); renderer.render(scene, camera);
     if (first) {
       const eye = { x: camera.position.x, y: camera.position.y - 0.1, z: camera.position.z };
-      vm.update({ dt, mx: input.mx / Math.max(dt * 60, 0.3), my: input.my / Math.max(dt * 60, 0.3), speed: me.speed, grounded: me.grounded, crouch: me.crouch, aim, reload: poses[0].reload, aspect: camera.aspect, view: camera.quaternion, ambient: scenery.ambient(eye.x, eye.z, amb), sunlit: level.raycast(eye, SUN, 60) === null });
+      vm.update({ dt, mx: input.mx / Math.max(dt * 60, 0.3), my: input.my / Math.max(dt * 60, 0.3), speed: me.speed, grounded: me.grounded, crouch: me.crouch, aim, reload: poses[0].reload, toss: sim.time < me.busyUntil ? 1 - (me.busyUntil - sim.time - acc) / SMOKE.busy : -1, aspect: camera.aspect, view: camera.quaternion, ambient: scenery.ambient(eye.x, eye.z, amb), sunlit: level.raycast(eye, SUN, 60) === null });
       renderer.clearDepth(); renderer.render(vm.scene, vm.camera);
     }
     input.mx = input.my = 0;
@@ -265,14 +273,14 @@ async function boot() {
   camera.position.set(-34, 1.7, -22); camera.lookAt(0, 1.6, -21); vm.setSide('vigie');
   renderer.compile(scene, camera); renderer.compile(vm.scene, vm.camera);
   const caches: THREE.Object3D[] = []; vm.scene.traverse((o) => { if (!o.visible) { caches.push(o); o.visible = true; } });
-  fx.prepare(() => { renderer.clear(); renderer.render(scene, camera); renderer.render(vm.scene, vm.camera); });
+  fx.prepare(() => smoke.prepare(() => { renderer.clear(); renderer.render(scene, camera); renderer.render(vm.scene, vm.camera); }));
   for (const o of caches) o.visible = false; renderer.shadowMap.needsUpdate = true;
   roundReset(); menu.show('accueil', matchMedia('(any-pointer: fine)').matches ? undefined : 'Krooven se joue avec un clavier et une souris : ouvrez cette page sur un ordinateur.');
   requestAnimationFrame(frame); void sound.prepare();
 
   if (params.has('test')) {
     // Sonde pour les tests automatiques, absente en jeu normal
-    Object.assign(window, { krooven: { get sim() { return sim; }, vm, get me() { return me; }, get state() { return state; }, input, camera, renderer, quality, stats, scenery, models, level, settings, tick, THREE, film, sound, hud, fx, get prev() { return prev; } } });
+    Object.assign(window, { krooven: { get sim() { return sim; }, vm, get me() { return me; }, get state() { return state; }, input, camera, renderer, quality, stats, scenery, models, level, settings, tick, THREE, film, sound, hud, fx, smoke, get prev() { return prev; } } });
   }
 }
 

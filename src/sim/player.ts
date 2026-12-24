@@ -2,6 +2,7 @@ import type { BotBrain } from './bot';
 import { type Level, CROUCH_H, STAND_H } from './level';
 import { clamp, lerp, rayVerticalCapsule, raySphere, v3 } from './math';
 import { Btn, type Cmd, type HitPart, type SimEvent, type TeamId, type Vec3 } from './types';
+import { SMOKE } from './smoke';
 import { KR7 } from './weapon';
 
 export const MOVE = {
@@ -35,6 +36,11 @@ export class Player {
   respawnAt = 0;
   /** Intouchable jusqu'à cet instant après une réapparition, sauf s'il tire. */
   safeUntil = 0;
+  /** Fumigènes restants, début du lancer en cours (0 : aucun) et instant où les mains sont de nouveau libres. */
+  smokes: number = SMOKE.count;
+  tossAt = 0;
+  busyUntil = 0;
+  private smokeHeld = false;
   /** Le tir à vide ne claque qu'une fois par pression. */
   private triggerHeld = false;
   private jumpHeld = false;
@@ -59,6 +65,7 @@ export class Player {
     this.yaw = yaw; this.pitch = 0; this.crouch = 0; this.hull = false; this.climb = 1; this.grounded = true;
     this.ammo = KR7.mag; this.reserve = KR7.reserve;
     this.nextFire = 0; this.reloadEnd = 0; this.recoil = 0; this.lastShot = -10; this.stepDist = 0; this.aim = 0; this.safeUntil = 0;
+    this.smokes = SMOKE.count; this.tossAt = 0; this.busyUntil = 0; this.smokeHeld = false;
   }
 
   move(level: Level, cmd: Cmd, dt: number, push: Vec3, events: SimEvent[]) {
@@ -134,6 +141,18 @@ export class Player {
     if (this.pos.y < -8) { this.pos.y = 1; v.y = 0; } // filet de sécurité
   }
 
+  /** Gère le lancer du fumigène. Renvoie vrai au pas où il quitte la main. */
+  updateSmoke(cmd: Cmd, time: number, events: SimEvent[]): boolean {
+    const want = (cmd.buttons & Btn.Smoke) !== 0, fresh = want && !this.smokeHeld; this.smokeHeld = want;
+    if (fresh && this.smokes > 0 && this.tossAt === 0 && time >= this.busyUntil) {
+      this.tossAt = time; this.busyUntil = time + SMOKE.busy;
+      this.reloadEnd = 0; this.nextFire = Math.max(this.nextFire, this.busyUntil); // les deux mains sont prises
+    }
+    if (this.tossAt === 0 || time < this.tossAt + SMOKE.windup) return false;
+    this.tossAt = 0; this.smokes--; events.push({ t: 'toss', id: this.id, pos: { ...this.pos } });
+    return true;
+  }
+
   /** Gère détente, cadence, recul et rechargement. Renvoie vrai si une balle part à ce pas. */
   updateWeapon(cmd: Cmd, time: number, dt: number, events: SimEvent[]): boolean {
     if (this.reloadEnd > 0 && time >= this.reloadEnd) {
@@ -143,10 +162,10 @@ export class Player {
     const since = time - this.lastShot;
     if (since > KR7.interval * 1.35) this.recoil = Math.max(0, this.recoil - (9 + this.recoil * 5) * dt);
 
-    const aiming = (cmd.buttons & Btn.Aim) !== 0 && this.reloadEnd === 0;
+    const aiming = (cmd.buttons & Btn.Aim) !== 0 && this.reloadEnd === 0 && time >= this.busyUntil;
     this.aim = clamp(this.aim + (aiming ? dt : -dt * 1.3) / KR7.aimTime, 0, 1);
     const fire = (cmd.buttons & Btn.Fire) !== 0;
-    const canReload = this.reloadEnd === 0 && this.ammo < KR7.mag && this.reserve > 0;
+    const canReload = this.reloadEnd === 0 && time >= this.busyUntil && this.ammo < KR7.mag && this.reserve > 0;
     if (canReload && (cmd.buttons & Btn.Reload || (this.ammo === 0 && since > 0.35))) {
       this.reloadEnd = time + KR7.reloadTime;
       events.push({ t: 'reload', id: this.id });

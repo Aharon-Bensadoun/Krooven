@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../sim/math';
+import { SMOKE } from '../sim/smoke';
 import type { Side } from '../sim/types';
 import { RIFLE, type Models } from './models';
 import { SUN_COLOR } from '../world/sky';
 import { SUN_DIR } from './scenery';
+import { canister } from './smoke';
 import { spot } from './textures';
 
 const ease = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -11,11 +13,13 @@ const ease = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b
 type P3 = [number, number, number];
 interface Grip { at: P3; along: P3; arm: P3 }
 /** Prises, dans le repère du fusil : centre du poing, ce qu'il serre (côté pouce) et d'où vient l'avant-bras. */
-export const HOLD: Record<'right' | 'left' | 'mag' | 'bolt', Grip> = {
+export const HOLD: Record<'right' | 'left' | 'mag' | 'bolt' | 'toss', Grip> = {
   right: { at: [-0.002, -0.075, 0.03], along: [0, 0.93, -0.37], arm: [0.3, 0, 1] },
   left: { at: [-0.002, 0.036, -0.29], along: [0, 0.03, -1], arm: [-0.75, -0.66, 0] },
   mag: { at: [-0.002, -0.13, -0.085], along: [0, 0.95, 0.3], arm: [-0.75, 0, 0.6] },
   bolt: { at: [-0.012, 0.045, -0.08], along: [0.05, 0.1, -1], arm: [-0.78, -0.62, 0.1] },
+  // Fumigène : repère de la vue, l'avant-bras vient du bas de l'écran
+  toss: { at: [-0.31, 0.07, -0.08], along: [0.74, 0.2, -0.64], arm: [-0.4, -0.88, 0.2] },
 };
 const gX = new THREE.Vector3(), gY = new THREE.Vector3(), gZ = new THREE.Vector3(), gM = new THREE.Matrix4();
 const turnOf = (g: Grip) => { gY.set(...g.along).normalize(); gX.set(...g.arm); gX.addScaledVector(gY, -gX.dot(gY)).normalize(); gZ.crossVectors(gX, gY); return new THREE.Quaternion().setFromRotationMatrix(gM.makeBasis(gX, gY, gZ)); };
@@ -47,12 +51,15 @@ export class Viewmodel {
   private mag: THREE.Mesh; private bolt: THREE.Mesh;
   /** Mains du personnage choisi, posées dans le repère du fusil. */
   private hands: Record<Side, { right: THREE.Mesh; left: THREE.Mesh }>;
-  private turns = { left: turnOf(HOLD.left), mag: turnOf(HOLD.mag), bolt: turnOf(HOLD.bolt) };
+  private turns = { left: turnOf(HOLD.left), mag: turnOf(HOLD.mag), bolt: turnOf(HOLD.bolt), toss: turnOf(HOLD.toss) };
+  private lie = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...HOLD.toss.along).normalize());
+  private inv = new THREE.Quaternion();
   private u = new THREE.Vector3();
   private sun = new THREE.DirectionalLight(0xffffff, 0);
   private amb = new THREE.HemisphereLight(0xffffff, 0x554433, 1);
   private flash: THREE.Mesh; private dot: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private mat: THREE.MeshStandardMaterial;
+  private can = new THREE.Mesh(canister(), new THREE.MeshLambertMaterial({ vertexColors: true }));
   private side: Side | null = null;
   private swayX = 0; private swayY = 0; private bob = 0; private bobAmt = 0; private land = 0; private landV = 0;
   private kick = 0; private kickV = 0; private rise = 0; private riseV = 0; private roll = 0;
@@ -67,7 +74,7 @@ export class Viewmodel {
     const red = spot((c, s) => { const h = s / 2, g = c.createRadialGradient(h, h, 0, h, h, h); g.addColorStop(0, 'rgba(255,120,90,1)'); g.addColorStop(0.12, 'rgba(255,40,25,1)'); g.addColorStop(0.27, 'rgba(255,24,14,1)'); g.addColorStop(0.34, 'rgba(255,30,20,.35)'); g.addColorStop(0.55, 'rgba(255,30,20,.12)'); g.addColorStop(1, 'rgba(255,30,20,0)'); c.fillStyle = g; c.fillRect(0, 0, s, s); });
     this.dot = new THREE.Mesh(new THREE.PlaneGeometry(0.062, 0.062), new THREE.MeshBasicMaterial({ map: red, transparent: true, depthWrite: false, toneMapped: false }));
     this.dot.position.set(0, 0, -2.4); this.dot.renderOrder = 6; this.dot.visible = false; this.scene.add(this.dot);
-    this.root.add(this.gun);
+    this.root.add(this.gun); this.can.visible = false; this.gun.add(this.can);
     const star = spot((c, s) => {
       const h = s / 2; c.translate(h, h);
       const g = c.createRadialGradient(0, 0, 0, 0, 0, h); g.addColorStop(0, 'rgba(255,250,225,1)'); g.addColorStop(0.18, 'rgba(255,205,110,.9)'); g.addColorStop(0.5, 'rgba(255,120,30,.28)'); g.addColorStop(1, 'rgba(255,80,0,0)');
@@ -97,7 +104,7 @@ export class Viewmodel {
   shot() { this.kickV += 1.25; this.riseV += 0.62; this.roll = (Math.random() - 0.5) * 0.05; this.flashT = 0.045; this.flash.rotation.z = Math.random() * 6; this.flash.scale.setScalar(0.75 + Math.random() * 0.55); this.boltT = 0; }
   landed(v: number) { this.landV -= clamp(v * 0.035, 0.05, 0.4); }
 
-  update(o: { dt: number; mx: number; my: number; speed: number; grounded: boolean; crouch: number; aim: number; reload: number; aspect: number; view: THREE.Quaternion; ambient: THREE.Color; sunlit: boolean }) {
+  update(o: { dt: number; mx: number; my: number; speed: number; grounded: boolean; crouch: number; aim: number; reload: number; toss: number; aspect: number; view: THREE.Quaternion; ambient: THREE.Color; sunlit: boolean }) {
     const { dt } = o;
     this.camera.aspect = o.aspect; this.camera.updateProjectionMatrix();
     const s = 1 - Math.exp(-dt * 11);
@@ -141,6 +148,17 @@ export class Viewmodel {
       left.quaternion.slerp(this.turns.mag, grab).slerp(this.turns.bolt, pull);
     }
     this.bolt.position.z = boltZ;
+
+    // Fumigène : la main gauche arme derrière l'épaule, lance, puis revient au garde-main
+    const t = o.toss, let_go = SMOKE.windup / SMOKE.busy; this.can.visible = t >= 0 && t < let_go;
+    if (t >= 0) {
+      const off = ease(0, 0.12, t) * (1 - ease(0.7, 1, t)), back = ease(0.02, 0.2, t) * (1 - ease(0.22, let_go, t)), fwd = ease(0.22, let_go + 0.02, t) * (1 - ease(let_go + 0.04, 0.72, t));
+      this.gun.position.set(off * 0.05, off * -0.07, off * 0.04); this.gun.rotation.set(off * 0.12, off * -0.2, off * -0.45); this.gun.updateMatrix();
+      const [x, y, z] = HOLD.toss.at; this.inv.copy(this.gun.quaternion).invert();
+      this.u.set(x - 0.03 * back + 0.13 * fwd, y + 0.03 * back + 0.05 * fwd - (1 - off) * 0.2, z + 0.1 * back - 0.14 * fwd).sub(this.gun.position).applyQuaternion(this.inv);
+      left.position.lerp(this.u, off); left.quaternion.slerp(this.can.quaternion.copy(this.inv).multiply(this.turns.toss), off);
+      this.can.position.copy(left.position); this.can.quaternion.copy(this.inv).multiply(this.lie);
+    }
 
     this.flashT -= dt; this.flash.visible = this.flashT > 0;
     // Éclairage repris du monde : soleil masqué à l'ombre, ambiance locale, lueur du tir

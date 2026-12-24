@@ -4,6 +4,7 @@ import type { Hold, Zone } from './map';
 import { dist2D, lookDir, Rng, v3 } from './math';
 import type { Nav } from './nav';
 import { Player } from './player';
+import { SmokeField } from './smoke';
 import { Btn, type Cmd, type GameMode, type Side, type SimEvent, type TeamId, type Vec3 } from './types';
 import { KR7, recoilAt, spreadAngle } from './weapon';
 
@@ -42,6 +43,7 @@ export class Sim {
   score: [number, number] = [0, 0];
   swapped = false;
   intel: [{ pos: Vec3; t: number } | null, { pos: Vec3; t: number } | null] = [null, null];
+  readonly smoke = new SmokeField();
   private rng: Rng;
 
   constructor(readonly level: Level, readonly nav: Nav, readonly opts: SimOptions) {
@@ -68,6 +70,9 @@ export class Sim {
 
   aliveCount(team: TeamId) { return this.players.reduce((n, q) => n + (q.alive && q.team === team ? 1 : 0), 0); }
 
+  /** Rien ne cache b à qui regarde depuis a : ni mur, ni fumée. */
+  sees(a: Vec3, b: Vec3) { return this.level.clear(a, b) && !this.smoke.blocks(a, b, this.time); }
+
   /** Un joueur signale un ennemi à son équipe. */
   report(team: TeamId, pos: Vec3) {
     const i = this.intel[team];
@@ -88,8 +93,10 @@ export class Sim {
       const frozen = this.phase === 'freeze' || this.phase === 'over';
       const c = frozen ? { ...cmd, fwd: 0, side: 0, buttons: cmd.buttons & Btn.Crouch } : cmd;
       q.move(this.level, c, DT, this.push(q), this.events);
+      if (q.updateSmoke(c, this.time, this.events)) this.smoke.toss(q.eye(), q.yaw, q.pitch, q.vel);
       if (q.updateWeapon(c, this.time, DT, this.events)) this.fire(q);
     }
+    this.smoke.step(this.level, this.time, DT, this.events);
     this.spreadNoise();
     if (this.phase === 'live' && !this.nonstop) this.checkElimination();
   }
@@ -131,6 +138,7 @@ export class Sim {
       t: 'shot', id: q.id, from, to, hitPlayer: victim !== null, hitWorld: !victim && wall !== null,
       normal: wall ? wall.normal : v3(0, 1, 0), mat: wall ? wall.mat : '',
     });
+    this.smoke.pierce(from, dir, t, this.time);
     if (!victim) return;
     const dmg = Math.max(1, Math.round(KR7.damage * KR7.mult[part] * Math.pow(KR7.falloff, t / 10)));
     this.hurt(victim, q, dmg, part, to, dir, from);
@@ -219,7 +227,7 @@ export class Sim {
   private startRound() {
     this.round++;
     this.phase = 'freeze'; this.phaseEnd = this.time + RULES.freeze;
-    this.intel = [null, null];
+    this.intel = [null, null]; this.smoke.clear();
     for (const team of [0, 1] as const) {
       const side = this.sideOf(team);
       const mates = this.players.filter((q) => q.team === team);

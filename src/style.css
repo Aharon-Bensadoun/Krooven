@@ -36,6 +36,7 @@ button, select, input { font: inherit; color: inherit; }
 .vie b, .munitions b { font: 400 52px/1 var(--pochoir); } .vie.basse b, .munitions.basse b { color: var(--alerte); }
 .vie .jauge { width: 150px; height: 7px; align-self: center; background: rgba(245, 236, 220, .22); } .vie .jauge i { display: block; height: 100%; background: var(--ecume); transform-origin: left; transition: transform .15s; } .vie.basse .jauge i { background: var(--alerte); }
 .munitions span { font-size: 24px; color: var(--sourdine); } .munitions em { font-style: normal; font-size: 18px; color: var(--sourdine); margin-right: 8px; }
+.munitions u { align-self: center; margin-left: 8px; } .munitions u svg { display: block; width: 17px; height: 32px; fill: var(--ecume); filter: drop-shadow(0 1px 2px rgba(8, 14, 20, .75)); transition: opacity .15s; } .munitions u.vide { opacity: .25; }
 .fil { position: absolute; right: 18px; top: 18px; display: grid; justify-items: end; gap: 5px; }
 .fil div { padding: 3px 11px; background: rgba(13, 24, 32, .62); font-weight: 600; font-size: 17px; } .fil div.moi { box-shadow: inset 0 0 0 1px var(--soleil); }
 .fil span { color: var(--camp); } .fil svg { width: 34px; height: 13px; margin: 0 9px -1px; fill: var(--ecume); } .fil .tete { color: var(--soleil); margin-right: 8px; }

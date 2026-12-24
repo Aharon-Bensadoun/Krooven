@@ -85,6 +85,12 @@ export class Effects {
   }
   muzzle(p: THREE.Vector3) { const f = this.fl[this.fn++ % N_FLASH]; f.p.copy(p); f.t = 0; f.s = 0.4 + Math.random() * 0.25; }
   smoke(p: Vec3) { this.part(p, rnd(0.15), 0.35, rnd(0.15), [0.7, 0.68, 0.66], 0.13, 0.05, 0.6, 0.35, -0.2); }
+  /** Filet de fumée derrière le fumigène. */
+  wisp(p: Vec3) { this.part(p, rnd(0.2), 0.3, rnd(0.2), [0.82, 0.8, 0.78], 0.3, 0.07, 0.7, 0.5, -0.3); }
+  /** Bouffée d'ouverture du fumigène, au ras du sol. */
+  pop(p: Vec3) { for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; this.part({ x: p.x, y: p.y + 0.15, z: p.z }, Math.cos(a) * 5, 0.8 + rnd(0.6), Math.sin(a) * 5, [0.86, 0.84, 0.82], 0.5, 0.35, 0.9, 1.6, -0.2); } }
+  /** Gerbe d'eau. */
+  splash(p: Vec3) { for (let i = 0; i < 14; i++) this.part(p, rnd(1.4), 3 + Math.random() * 2.4, rnd(1.4), [0.75, 0.85, 0.9], 0.8, 0.06, 0.7, 0.05, 11); }
   shell(p: THREE.Vector3, v: THREE.Vector3, ground: number) { const s = this.sh[this.sn++ % N_SHELL]; s.p.copy(p); s.v.copy(v); s.r.set(Math.random() * 6, Math.random() * 6, 0); s.w = 18 + Math.random() * 14; s.t = 0; s.g = ground + 0.008; }
 
   update(dt: number, cam: THREE.Camera) {

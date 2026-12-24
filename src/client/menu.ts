@@ -36,7 +36,7 @@ export class Menu {
         <label for="quality">Qualité</label><select id="quality">${(['auto', 'basse', 'moyenne', 'haute'] as const).map((q) => `<option value="${q}" ${q === s.quality ? 'selected' : ''}>${{ auto: 'Automatique', basse: 'Basse', moyenne: 'Moyenne', haute: 'Haute' }[q]}</option>`).join('')}</select>
         <label for="plein">Plein écran</label><div class="cases"><input id="plein" type="checkbox" ${ck(s.plein)}><label for="fps">Images par seconde</label><input id="fps" type="checkbox" ${ck(s.fps)}></div></div>
       <p class="note" hidden></p></main>
-      <div class="touches"><kbd class="zqsd">Z Q S D</kbd><span>Se déplacer</span><kbd>Clic gauche</kbd><span>Tirer</span><kbd>Clic droit</kbd><span>Viser (zoom)</span><kbd>Espace</kbd><span>Sauter</span><kbd>R</kbd><span>Recharger</span><kbd>C ou Ctrl</kbd><span>S’accroupir</span><kbd>Tab</kbd><span>Scores</span><kbd>Maj</kbd><span>Marcher sans bruit</span><kbd>Échap</kbd><span>Pause</span></div>`;
+      <div class="touches"><kbd class="zqsd">Z Q S D</kbd><span>Se déplacer</span><kbd>Clic gauche</kbd><span>Tirer</span><kbd>Clic droit</kbd><span>Viser (zoom)</span><kbd>Espace</kbd><span>Sauter</span><kbd>R</kbd><span>Recharger</span><kbd>G</kbd><span>Lancer un fumigène</span><kbd>C ou Ctrl</kbd><span>S’accroupir</span><kbd>Tab</kbd><span>Scores</span><kbd>Maj</kbd><span>Marcher sans bruit</span><kbd>Échap</kbd><span>Pause</span></div>`;
     r.hidden = false;
     r.querySelector('#jouer')?.addEventListener('click', () => this.onPlay());
     r.querySelector('#reprendre')?.addEventListener('click', () => this.onResume());

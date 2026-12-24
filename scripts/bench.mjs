@@ -3,6 +3,7 @@ import { open } from './lib.mjs';
 const runs = [
   { nom: 'Intel, qualité haute, sans limite', gpu: 'intel', vsync: false, q: 'haute' },
   { nom: 'Intel, automatique, écran 60 Hz', gpu: 'intel', vsync: true, q: 'auto' },
+  { nom: 'Fumée partout, Intel, qualité haute, sans limite', gpu: 'intel', vsync: false, q: 'haute', fumee: true },
   { nom: 'RTX, qualité haute, sans limite', gpu: 'nvidia', vsync: false, q: 'haute' },
 ];
 const only = process.argv[2];
@@ -11,6 +12,8 @@ for (const r of runs) {
   const { browser, page, errors, gpuName, loadMs } = await open(r);
   await page.selectOption('#quality', r.q); await page.click('#jouer'); await page.waitForTimeout(3500);
   await page.keyboard.down('KeyW');
+  // Pire cas : trois nuages gardés ouverts autour du joueur, sans l'aveugler
+  if (r.fumee) await page.evaluate(() => { let i = 0; setInterval(() => { const k = krooven, a = k.input.yaw + [0, 0.7, -0.7][i++ % 3]; k.sim.smoke.toss(k.me.eye(), a, 0.1, { x: 0, y: 0, z: 0 }); }, 3000); });
   const res = page.evaluate(() => new Promise((ok) => {
     const t = [], k = krooven, s0 = { ...k.stats }; let last = performance.now(), end = last + 11000, calls = 0, tris = 0, worst = 0, when = '';
     const f = (now) => { if (now - last > worst) { worst = now - last; when = ((now - end + 11000) / 1000).toFixed(1) + ' s, ' + (k.me.alive ? 'vivant' : 'mort') + ', manche ' + k.sim.round + ' ' + k.sim.phase; } t.push(now - last); last = now; calls = Math.max(calls, k.renderer.info.render.calls); tris = Math.max(tris, k.renderer.info.render.triangles); if (now < end) requestAnimationFrame(f); else {

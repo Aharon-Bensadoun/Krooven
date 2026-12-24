@@ -25,7 +25,7 @@ const read = () => page.evaluate(() => {
     if (k.level.clear(e, h) && (!best || d < best.d)) best = { d, x: h.x, y: h.y, z: h.z };
   }
   const near = s.players.filter((p) => p.team !== me.team && p.alive).sort((a, b) => Math.hypot(a.pos.x - e.x, a.pos.z - e.z) - Math.hypot(b.pos.x - e.x, b.pos.z - e.z))[0];
-  return { phase: s.phase, round: s.round, score: [...s.score], alive: me.alive, hp: me.hp, ammo: me.ammo, pos: { ...me.pos }, eye: e, zoom: k.input.zoom, yaw: k.input.yaw, pitch: k.input.pitch, target: best, goal: near ? { ...near.pos } : null, kills: me.kills, deaths: me.deaths, state: k.state, fps: k.quality.fps, scale: k.quality.scale };
+  return { smokes: me.smokes, clouds: s.smoke.clouds.length, phase: s.phase, round: s.round, score: [...s.score], alive: me.alive, hp: me.hp, ammo: me.ammo, pos: { ...me.pos }, eye: e, zoom: k.input.zoom, yaw: k.input.yaw, pitch: k.input.pitch, target: best, goal: near ? { ...near.pos } : null, kills: me.kills, deaths: me.deaths, state: k.state, fps: k.quality.fps, scale: k.quality.scale };
 });
 const keys = new Set();
 const key = async (c, on) => { if (on && !keys.has(c)) { keys.add(c); await page.keyboard.down(c); } else if (!on && keys.has(c)) { keys.delete(c); await page.keyboard.up(c); } };
@@ -50,6 +50,9 @@ while (Date.now() < end) {
   if (firing) { await snap('tir'); if (aimed && s.zoom < 0.7) await snap('visee'); if (n % 3 === 0) await snap('tir2'); }
   if (s.ammo === 0) await snap('recharge');
   await key('KeyW', !s.target);
+  // Un fumigène par vie, lancé quand personne n'est en vue
+  if (!s.target && s.phase === 'live' && s.smokes > 0 && n % 12 === 0) { await page.keyboard.press('KeyG'); await page.waitForTimeout(150); await snap('fumigene'); }
+  if (s.clouds > 0) await snap('fumee');
   if (lastPos && Math.hypot(s.pos.x - lastPos.x, s.pos.z - lastPos.z) < 0.02 && !s.target && s.phase === 'live') stuck++; else stuck = Math.max(0, stuck - 1);
   if (stuck > 4) { strafe = strafe === 'KeyD' ? 'KeyA' : 'KeyD'; await key('KeyA', strafe === 'KeyA'); await key('KeyD', strafe === 'KeyD'); await page.keyboard.press('Space'); stuck = -14; } else if (stuck === 0) { await key('KeyA', false); await key('KeyD', false); }
   lastPos = s.pos;

@@ -1,11 +1,13 @@
 import type { GameMap } from '../sim/map';
 import type { Player } from '../sim/player';
 import { NONSTOP, type Sim } from '../sim/sim';
+import { cloudState, SMOKE } from '../sim/smoke';
 import type { Side } from '../sim/types';
 import { KR7 } from '../sim/weapon';
 
 export const SIDE_NAME: Record<Side, string> = { corsaires: 'Corsaires', vigie: 'Vigie' };
 const GUN = '<svg viewBox="0 0 34 13" aria-hidden="true"><path d="M0 4h9V2h11v1h13v2H22v2h-5l1 5h-3l-2-5h-2l-1 3H8l1-4H4L0 9z"/></svg>';
+const CAN = '<svg viewBox="0 0 14 26" aria-hidden="true"><path d="M5 0h4v3h2v3h1a2 2 0 0 1 2 2v3H0V8a2 2 0 0 1 2-2h1V3h2zM0 13h14v9H0zM0 24h14v0a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2z"/></svg>';
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** Interface de jeu. Le DOM n'est touché que lorsqu'une valeur change. */
@@ -27,7 +29,7 @@ export class Hud {
       <div class="score"><div class="camp a"><b>0</b><span class="pions"></span></div><div class="chrono"><span></span><small></small></div><div class="camp b"><b>0</b><span class="pions"></span></div></div>
       <canvas class="radar" width="380" height="256"></canvas><div class="fps" hidden></div>
       <div class="vie"><b>100</b><div class="jauge"><i></i></div></div>
-      <div class="munitions"><em></em><b>30</b><span>90</span></div>
+      <div class="munitions"><em></em><b>30</b><span>90</span><u title="Fumigène">${CAN}</u></div>
       <div class="fil" role="log"></div><div class="annonce" role="status"><b></b><span></span></div>
       <div class="spectateur" hidden></div><div class="tableau" hidden></div>`;
     this.cross = [...root.querySelectorAll<HTMLElement>('.viseur i')];
@@ -56,6 +58,10 @@ export class Hud {
   radar(sim: Sim, me: Player, view: Player, yaw: number) {
     const x = this.rx; x.clearRect(0, 0, 380, 256); x.drawImage(this.radarBg, 0, 0);
     const col = (t: number) => (sim.sideOf(t as 0 | 1) === 'corsaires' ? '#f07a45' : '#56c3cc');
+    for (const c of sim.smoke.clouds) {
+      const s = cloudState(c, sim.time), [a, b] = this.xy(c.pos.x, c.pos.z);
+      x.globalAlpha = 0.75 * s.left; x.fillStyle = '#e9e4da'; x.beginPath(); x.arc(a, b, (0.4 + 0.6 * s.open) * (SMOKE.reach + 0.6) * this.k, 0, 7); x.fill(); x.globalAlpha = 1;
+    }
     for (const p of sim.players) {
       const ally = p.team === me.team, i = sim.intel[me.team];
       if (!p.alive || (!ally && !(i && sim.time - i.t < 1.2 && Math.hypot(i.pos.x - p.pos.x, i.pos.z - p.pos.z) < 1.5))) continue;
@@ -79,6 +85,7 @@ export class Hud {
     this.set('hp', String(view.hp), (v) => { this.q('.vie b').textContent = v; this.q('.jauge i').style.transform = `scaleX(${+v / 100})`; this.q('.vie').classList.toggle('basse', +v <= 30); });
     this.set('am', String(view.ammo), (v) => { this.q('.munitions b').textContent = v; this.q('.munitions').classList.toggle('basse', +v <= 7); });
     this.set('re', String(view.reserve), (v) => (this.q('.munitions span').textContent = v));
+    this.set('fu', String(view.smokes), (v) => this.q('.munitions u').classList.toggle('vide', v === '0'));
     this.set('wn', view.reloadEnd > 0 ? 'Rechargement' : KR7.name, (v) => (this.q('.munitions em').textContent = v));
     this.set('vis', String(o.playing), (v) => (this.q('.viseur').hidden = v !== 'true'));
     if (o.playing) {

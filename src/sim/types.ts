@@ -6,7 +6,7 @@ export type TeamId = 0 | 1;
 /** Continu : on réapparaît sans attendre. Manches : une seule vie par manche. */
 export type GameMode = 'continu' | 'manches';
 
-export const Btn = { Jump: 1, Crouch: 2, Walk: 4, Fire: 8, Reload: 16, Aim: 32 } as const;
+export const Btn = { Jump: 1, Crouch: 2, Walk: 4, Fire: 8, Reload: 16, Aim: 32, Smoke: 64 } as const;
 
 /** Intention d'un joueur pour un pas de simulation. Humains et bots passent par la même porte. */
 export interface Cmd {
@@ -31,6 +31,10 @@ export type SimEvent =
   | { t: 'land'; id: number; pos: Vec3; speed: number }
   | { t: 'reload'; id: number }
   | { t: 'empty'; id: number }
+  | { t: 'toss'; id: number; pos: Vec3 }
+  | { t: 'bounce'; pos: Vec3; speed: number }
+  | { t: 'splash'; pos: Vec3 }
+  | { t: 'smoke'; pos: Vec3 }
   | { t: 'round-start'; round: number }
   | { t: 'round-live' }
   | { t: 'round-end'; winner: TeamId; reason: 'elimination' | 'temps' }

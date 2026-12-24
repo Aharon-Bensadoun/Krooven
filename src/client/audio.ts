@@ -1,6 +1,6 @@
 import type { Vec3 } from '../sim/types';
 
-type Name = 'shot0' | 'shot1' | 'shot2' | 'far' | 'step0' | 'step1' | 'step2' | 'step3' | 'land' | 'jump' | 'clickA' | 'clickB' | 'bolt' | 'empty' | 'impact' | 'metal' | 'wood' | 'hit' | 'head' | 'kill' | 'hurt' | 'bell' | 'horn' | 'sea' | 'gull' | 'tick';
+type Name = 'shot0' | 'toss' | 'clink' | 'pop' | 'hiss' | 'splash' | 'shot1' | 'shot2' | 'far' | 'step0' | 'step1' | 'step2' | 'step3' | 'land' | 'jump' | 'clickA' | 'clickB' | 'bolt' | 'empty' | 'impact' | 'metal' | 'wood' | 'hit' | 'head' | 'kill' | 'hurt' | 'bell' | 'horn' | 'sea' | 'gull' | 'tick';
 
 const RATE = 44100;
 
@@ -90,6 +90,8 @@ export class Sound {
     const go = (n: Name, t: number, g: number) => { if (p) setTimeout(() => this.at(n, p, g, 1, false, 2.5), t * 1000); else this.ui(n, g * 0.55, 1, t); };
     go('clickA', 0.5, 0.8); go('clickB', 1.38, 1); go('bolt', 1.78, 0.9);
   }
+  /** Le fumigène s'ouvre : un choc sourd, puis un long souffle. */
+  smoke(p: Vec3, muffled: boolean) { this.at('pop', p, 1.6, 1, muffled, 5); this.at('hiss', p, 0.9, 1, muffled, 3); }
   bells(n: number, rate = 1) { for (let i = 0; i < n; i++) this.ui('bell', 0.4, rate, i * 0.42 - (i % 2 ? 0.16 : 0), 0.35); }
 
   // --- Synthèse -------------------------------------------------------------
@@ -152,6 +154,11 @@ export class Sound {
     { const a = this.noise(); B.horn = this.make(2.4, (t) => { const e = Math.min(1, t * 5) * Math.min(1, (2.4 - t) * 2); let s = 0; for (let h = 1; h < 9; h++) s += (Math.sin(T * 98 * h * t) + Math.sin(T * 98.8 * h * t)) / (h * 1.25); return (s * 0.2 + a(500) * 0.3) * e; }); } yield;
     { const a = this.noise(), b = this.noise(); const L = 12; B.sea = this.make(L, (t) => { const w = (p: number, k: number) => 0.5 - 0.5 * Math.cos((T * k * t) / L + p); return a(480) * (0.8 + 2.6 * w(0, 2) ** 2) + b(2600) * (0.12 + 0.75 * w(0.6, 2) ** 3 + 0.4 * w(2, 3) ** 3); }); } yield;
     { let ph = 0; B.gull = this.make(1.6, (t) => { let s = 0; for (const [t0, d] of [[0, 0.42], [0.5, 0.34], [0.92, 0.3], [1.28, 0.26]]) { const u = (t - t0) / d; if (u > 0 && u < 1) { ph += (T * (1150 + 750 * Math.sin(u * Math.PI) - 250 * u)) / RATE; s = (Math.sin(ph) + Math.sin(ph * 2) * 0.45 + Math.sin(ph * 3) * 0.2) * Math.sin(u * Math.PI) ** 0.7; } } return s * 0.3; }); } yield;
+    { const a = this.noise(); B.toss = this.make(0.3, (t) => a(900 + 2600 * Math.sin(Math.min(1, t / 0.3) * Math.PI)) * Math.sin(Math.min(1, t / 0.3) * Math.PI) ** 2 * 1.3); } yield;
+    { const a = this.noise(); B.clink = this.make(0.28, (t) => (Math.sin(T * 1240 * t) * 0.4 + Math.sin(T * 2210 * t) * 0.25 + Math.sin(T * 3470 * t) * 0.12) * Math.exp(-t * 26) + a(4200) * Math.exp(-t * 95) * 0.9); } yield;
+    { const a = this.noise(), b = this.noise(); B.pop = this.make(0.7, (t) => Math.tanh((Math.sin(T * (95 - t * 60) * t) * Math.exp(-t * 13) * 1.1 + a(1500 * Math.exp(-t * 9) + 260) * Math.exp(-t * 9) * 3.2 + b(5200) * Math.exp(-t * 60)) * 1.2) * 0.75); } yield;
+    { const a = this.noise(), b = this.noise(); B.hiss = this.make(4.2, (t) => (a(7000) * 0.9 - b(1400) * 0.35) * Math.min(1, t * 9) * Math.exp(-t * 0.85) * (0.86 + 0.14 * Math.sin(T * 7 * t))); } yield;
+    { const a = this.noise(); B.splash = this.make(0.7, (t) => a(2400 * Math.exp(-t * 6) + 300) * Math.min(1, t * 60) * Math.exp(-t * 7) * 2.4); } yield;
     { const a = click(1500, 120, 0.5); B.tick = this.make(0.08, a); } yield;
   }
 }

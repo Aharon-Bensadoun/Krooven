@@ -4,7 +4,7 @@ import { Btn, type Cmd } from '../sim/types';
 /** Touches physiques : ZQSD sur un clavier français, WASD ailleurs, sans réglage. */
 const KEYS: Record<string, string> = {
   KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  Space: 'jump', ShiftLeft: 'walk', ShiftRight: 'walk', ControlLeft: 'crouch', KeyC: 'crouch', KeyR: 'reload', Tab: 'scores',
+  Space: 'jump', ShiftLeft: 'walk', ShiftRight: 'walk', ControlLeft: 'crouch', KeyC: 'crouch', KeyR: 'reload', KeyG: 'smoke', Tab: 'scores',
 };
 
 export class Input {
@@ -44,7 +44,7 @@ export class Input {
     document.addEventListener('keydown', (e) => {
       const k = KEYS[e.code]; if (!k || !this.locked) return;
       e.preventDefault(); this.down.add(k);
-      if (k === 'jump') this.latch |= Btn.Jump; if (k === 'reload') this.latch |= Btn.Reload;
+      if (k === 'jump') this.latch |= Btn.Jump; if (k === 'reload') this.latch |= Btn.Reload; if (k === 'smoke') this.latch |= Btn.Smoke;
     });
     document.addEventListener('keyup', (e) => { const k = KEYS[e.code]; if (k) this.down.delete(k); });
     window.addEventListener('blur', () => this.release());
@@ -72,7 +72,7 @@ export class Input {
   async fullscreen() {
     try {
       if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-      await (navigator as unknown as { keyboard?: { lock?(k: string[]): Promise<void> } }).keyboard?.lock?.(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyC', 'Space', 'Tab', 'ControlLeft']);
+      await (navigator as unknown as { keyboard?: { lock?(k: string[]): Promise<void> } }).keyboard?.lock?.(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyC', 'KeyG', 'Space', 'Tab', 'ControlLeft']);
     } catch { /* refusé par le navigateur : le jeu reste en fenêtre */ }
   }
   release() { this.down.clear(); this.fire = this.aim = false; this.latch = 0; }
@@ -80,7 +80,7 @@ export class Input {
 
   sample(): Cmd {
     const d = (k: string) => (this.down.has(k) ? 1 : 0);
-    const buttons = this.latch | (d('jump') && Btn.Jump) | (d('crouch') && Btn.Crouch) | (d('walk') && Btn.Walk) | (d('reload') && Btn.Reload) | (this.fire ? Btn.Fire : 0) | (this.aim ? Btn.Aim : 0);
+    const buttons = this.latch | (d('jump') && Btn.Jump) | (d('crouch') && Btn.Crouch) | (d('walk') && Btn.Walk) | (d('reload') && Btn.Reload) | (d('smoke') && Btn.Smoke) | (this.fire ? Btn.Fire : 0) | (this.aim ? Btn.Aim : 0);
     this.latch = 0;
     return { yaw: this.yaw, pitch: this.pitch, fwd: d('fwd') - d('back'), side: d('right') - d('left'), buttons };
   }
