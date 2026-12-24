@@ -65,8 +65,8 @@ window.studio = (() => {
     vt = 0; log = [];
   }
   const S = K.sound; // les sons sont notés, puis mixés à part
-  S.ui = (n, gain = 1, rate = 1, delay = 0, wet = 0) => log.push({ t: vt + delay / allure, n, gain, rate, wet, v: allure });
-  S.at = (n, p, gain = 1, rate = 1, muffled = false, ref = 4) => { const c = K.camera, d = Math.hypot(p.x - c.position.x, p.y - c.position.y, p.z - c.position.z); if (d < 130) log.push({ t: vt, n, gain, rate, v: allure, muffled, ref, d, a: Math.atan2(p.x - c.position.x, -(p.z - c.position.z)) + c.rotation.y }); };
+  S.ui = (n, gain = 1, rate = 1, delay = 0, wet = 0) => log.push({ t: vt + delay / allure, n: S.pick(n), gain: gain * S.trim(n), rate, wet, v: allure });
+  S.at = (n, p, gain = 1, rate = 1, muffled = false, ref = 4, delay = 0) => { const c = K.camera, d = Math.hypot(p.x - c.position.x, p.y - c.position.y, p.z - c.position.z); if (d < 130) log.push({ t: vt + delay / allure, n: S.pick(n), gain: gain * S.trim(n), rate, v: allure, muffled, ref, d, a: Math.atan2(p.x - c.position.x, -(p.z - c.position.z)) + c.rotation.y }); };
   S.setListener = (p) => { S.listener = { ...p }; };
   const out = document.createElement('canvas'), ctx = out.getContext('2d', { alpha: false }), N = 8;
   /** Une image de film : huit poses pendant l'ouverture de l'obturateur, moyennées (flou de mouvement naturel). */

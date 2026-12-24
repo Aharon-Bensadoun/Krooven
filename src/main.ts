@@ -1,5 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
+import { footing } from './client/footing';
 import { ASSIST, aid, nudge } from './client/assist';
 import { Sound } from './client/audio';
 import { Characters, type Pose } from './client/characters';
@@ -7,9 +8,10 @@ import { loadModels } from './client/models';
 import { Effects } from './client/effects';
 import { Hud, SIDE_NAME } from './client/hud';
 import { Input } from './client/input';
+import { grade } from './client/light';
 import { loadSettings, Menu } from './client/menu';
 import { Quality } from './client/quality';
-import { Scenery } from './client/scenery';
+import { Scenery, SUN_DIR } from './client/scenery';
 import { SmokeView } from './client/smoke';
 import { loadProps } from './client/props';
 import { Stage } from './client/stage';
@@ -42,8 +44,8 @@ const snap = (p: Player): Snap => ({ x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.
 async function boot() {
   menuEl.innerHTML = '<p class="chargement">Chargement du port…</p>';
   const settings = loadSettings(PHONE), light = PHONE || settings.quality === 'basse', stage = new Stage(document.querySelector<HTMLElement>('#scene')!);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: params.get('aa') !== '0', powerPreference: 'high-performance', stencil: false });
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: params.get('aa') !== '0', powerPreference: 'high-performance', stencil: true });
+  grade(renderer);
   renderer.autoClear = false; renderer.info.autoReset = false;
 
   const [level, nav, bake, models, materials, props] = await Promise.all([
@@ -59,6 +61,8 @@ async function boot() {
   if (PHONE) scenery.reach = 28;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.06, 700);
   const chars = new Characters(scenery, models), fx = new Effects(), vm = new Viewmodel(scenery.skyEnv.texture, models);
+  if (PHONE) chars.castReach = 14; // au téléphone, seules les ombres proches se voient vraiment
+  chars.reaches = (x, y, z) => level.raycast({ x, y, z }, SUN, 60) === null;
   const smoke = new SmokeView(level, scenery, light ? 3 : 5);
   scene.add(scenery.group, chars.group, fx.group, smoke.group);
   const sound = new Sound(), input = new Input(canvas), hud = new Hud(hudEl, PORT_SALIN), menu = new Menu(menuEl, settings);
@@ -124,6 +128,7 @@ async function boot() {
   }
 
   const muffled = (p: Vec3) => !level.clear({ x: camera.position.x, y: camera.position.y, z: camera.position.z }, { x: p.x, y: p.y + 1.2, z: p.z });
+  const under = (p: Vec3) => footing(level, scenery.noiseData, p);
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 
   function handleEvents(playing: boolean) {
@@ -136,11 +141,11 @@ async function boot() {
           vm.shot(); sound.shot(null);
           tmp.copy(vm.muzzle).applyQuaternion(camera.quaternion).add(camera.position); fx.tracer(tmp, e.to);
           tmp.set(0.17, -0.09, -0.36).applyQuaternion(camera.quaternion).add(camera.position); tmp2.set(1.7 + Math.random() * 0.6, 1.5 + Math.random() * 0.5, 0.1).applyQuaternion(camera.quaternion);
-          fx.shell(tmp, tmp2, me.pos.y);
-        } else { fx.muzzle(m); fx.smoke(m); if (Math.random() < 0.75) fx.tracer(m, e.to); if (playing) sound.shot(e.from, muffled(e.from)); }
+          fx.shell(tmp, tmp2, me.pos.y); sound.casing({ x: tmp.x + tmp2.x * 0.4, y: me.pos.y, z: tmp.z + tmp2.z * 0.4 });
+        } else { fx.muzzle(m); fx.smoke(m); if (Math.random() < 0.75) fx.tracer(m, e.to); if (playing) { sound.shot(e.from, muffled(e.from)); if (e.id !== viewId) sound.whizz(e.from, e.to); } }
         if (e.hitWorld) {
           fx.impact(e.to, e.normal, e.mat, scenery.ambient(e.to.x, e.to.z, amb).g);
-          if (playing) sound.at(e.mat === 'bois' ? 'wood' : ['rouge', 'sarcelle', 'acier'].includes(e.mat) ? 'metal' : 'impact', e.to, 0.5, 1, false, 2.5);
+          if (playing) sound.impact(e.to, e.from, e.normal, e.mat);
         }
         break;
       }
@@ -152,7 +157,7 @@ async function boot() {
       case 'kill': {
         deadAt.set(e.id, { t: sim.time, x: e.dir.x, z: e.dir.z }); if (!playing) break;
         const by = sim.players[e.by], v = sim.players[e.id];
-        hud.kill(sim, by, v, e.head, me, clock);
+        hud.kill(sim, by, v, e.head, me, clock); sound.at('fall', v.pos, 0.6, 1, v !== me && muffled(v.pos), 3, 0.42);
         if (by === me) { hud.hitMark(true, e.head); sound.ui('kill', 0.5); buzz(45); }
         if (v === me) { spec = by.id; hud.say('À terre', `${by.name}, à ${Math.round(Math.hypot(by.pos.x - v.pos.x, by.pos.z - v.pos.z))} m${e.head ? ', en pleine tête' : ''}`, null, clock, 2.6); killcamEnd = clock + (sim.nonstop ? 9 : 1.8); }
         else if (e.id === spec) nextSpec(1);
@@ -165,9 +170,9 @@ async function boot() {
         if (playing) sound.ui('bolt', 0.4);
         break;
       }
-      case 'step': if (playing) sound.step(e.id === viewId ? null : e.pos, e.id !== viewId && muffled(e.pos)); break;
+      case 'step': if (playing) sound.step(e.id === viewId ? null : e.pos, under(e.pos), e.id !== viewId && muffled(e.pos)); break;
       case 'jump': if (playing) { if (e.id === viewId) sound.ui('jump', 0.22); else sound.at('jump', e.pos, 0.6, 1, muffled(e.pos), 2.5); } break;
-      case 'land': if (e.id === me.id) vm.landed(e.speed); if (playing) { if (e.id === viewId) sound.ui('land', clamp(e.speed * 0.05, 0.1, 0.5)); else sound.at('land', e.pos, 1, 1, muffled(e.pos), 3); } break;
+      case 'land': if (e.id === me.id) vm.landed(e.speed); if (playing) { sound.land(e.id === viewId ? null : e.pos, under(e.pos), e.speed, e.id !== viewId && muffled(e.pos)); } break;
       case 'reload': if (playing) sound.reload(e.id === viewId ? null : sim.players[e.id].pos); break;
       case 'empty': if (e.id === viewId) sound.ui('empty', 0.5); break;
       case 'toss': if (playing) { if (e.id === viewId) sound.ui('toss', 0.5); else sound.at('toss', e.pos, 0.8, 1, muffled(e.pos), 2.5); } break;
@@ -243,11 +248,13 @@ async function boot() {
     stats.cpuMs += performance.now() - t0; stats.frames++;
   }
 
+  let sighted = false;
   function draw(dt: number, playing: boolean) {
     const a = clamp(acc / DT, 0, 1), inGame = state !== 'accueil', V = viewed(), pv = prev[V.id];
     const first = inGame && me.alive && !film.camera;
     // Visée : on rapproche l'image et on ralentit la souris d'autant
     aim += ((first ? me.aim : 0) - aim) * (1 - Math.exp(-dt * 26)); if (aim < 0.002) aim = 0;
+    const up = first && playing && me.aim > 0.15; if (up !== sighted) { sighted = up; if (first && playing) sound.ui('raise', up ? 0.2 : 0.12, up ? 1 : 0.88); }
     const half = Math.tan((settings.fov * DEG) / 2) / lerp(1, KR7.zoom, aim * aim * (3 - 2 * aim)); input.zoom = half / Math.tan((settings.fov * DEG) / 2);
     camera.fov = (2 * Math.atan(half)) / DEG; camera.aspect = stage.w / stage.h; camera.updateProjectionMatrix();
     if (first) {
@@ -278,10 +285,11 @@ async function boot() {
       q.vx = p.vel.x; q.vz = p.vel.z; q.grounded = p.grounded; q.kick = kick[i];
       q.reload = p.reloadEnd > 0 ? 1 - (p.reloadEnd - sim.time) / KR7.reloadTime : -1;
       q.dead = p.alive ? -1 : d ? sim.time - d.t + acc : 9; if (d) { q.fallX = d.x; q.fallZ = d.z; }
-      q.visible = !(first && i === me.id);
+      q.visible = !(first && i === me.id); q.cast = !q.visible;
     });
-    chars.update(poses, dt, (i) => { const q = poses[i]; if (q.grounded) return q.y; const h = level.raycast({ x: q.x, y: q.y + 0.3, z: q.z }, { x: 0, y: -1, z: 0 }, 6); return h ? q.y + 0.3 - h.t : q.y; }, camera.position, { basse: 7, moyenne: 12, auto: 9 + 9 * quality.scale, haute: 22 }[quality.mode]);
-    fx.scale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * DEG) / 2)); fx.update(dt, camera); scenery.update(clock, camera.position);
+    chars.update(poses, dt, (i) => { const q = poses[i]; if (q.grounded) return q.y; const h = level.raycast({ x: q.x, y: q.y + 0.3, z: q.z }, { x: 0, y: -1, z: 0 }, 6); return h ? q.y + 0.3 - h.t : q.y; }, camera.position, { basse: 6, moyenne: 9, auto: 6 + 6 * quality.scale, haute: 14 }[quality.mode] / input.zoom);
+    fx.scale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * DEG) / 2)); fx.update(dt, camera);
+    const sunlit = level.raycast(camera.position, SUN, 60) === null && !sim.smoke.blocks(camera.position, tmp.copy(camera.position).addScaledVector(SUN_DIR, 12), sim.time); scenery.update(clock, camera.position, dt, sunlit);
     smoke.update(sim.smoke, sim.time, acc, camera.position, clock, (p) => fx.wisp(p));
 
     renderer.info.reset(); renderer.clear(); renderer.render(scene, camera);

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, lerp } from '../sim/math';
 import type { Side } from '../sim/types';
 import { forearm, frame, joint, rig, RIFLE, type Bone, type Models } from './models';
-import type { Scenery } from './scenery';
+import { SUN_DIR, type Scenery } from './scenery';
 
 const MAX = 10;
 /** Un peu plus grand que nature : les yeux restent à hauteur de visée une fois les genoux fléchis. */
@@ -19,11 +19,29 @@ export interface Pose {
   /** Secondes depuis la mort, ou -1 ; direction de la balle fatale. */
   dead: number; fallX: number; fallZ: number;
   visible: boolean;
+  /** Ombre au soleil dessinée même si le corps ne l'est pas : c'est ainsi que le joueur voit la sienne. */
+  cast?: boolean;
 }
 
-interface Body { near: THREE.SkinnedMesh; far: THREE.SkinnedMesh; bones: Record<Bone, THREE.Bone>; amb: { value: THREE.Color } }
+interface Body { near: THREE.SkinnedMesh; far: THREE.SkinnedMesh; cast: THREE.SkinnedMesh; bones: Record<Bone, THREE.Bone>; amb: { value: THREE.Color }; ground: { value: number } }
 
 interface Anim { phase: number; vx: number; vz: number; lean: number }
+
+/**
+ * Ombre portée au soleil : la silhouette est écrasée sur le sol, dans l'axe des rayons. Elle n'assombrit que ce qui est au soleil,
+ * et chaque point du sol une seule fois, grâce au pochoir.
+ */
+function shadowMaterial(ground: { value: number }, skinned: boolean): THREE.ShadowMaterial {
+  const m = new THREE.ShadowMaterial({ color: 0x0b1026, opacity: 0.66, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilZPass: THREE.ReplaceStencilOp, side: THREE.DoubleSide });
+  m.customProgramCacheKey = () => `krooven-ombre${skinned ? 's' : 'i'}`;
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uSol = ground;
+    const fall = (p: string) => !skinned ? '' : `${p}.xyz -= vec3(${SUN_DIR.toArray().map((v) => v.toFixed(5)).join(', ')}) * ((${p}.y - uSol) / ${SUN_DIR.y.toFixed(5)});`;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uSol;').replace('#include <project_vertex>', `${fall('transformed')} transformedNormal = normalMatrix * vec3(0.0, 1.0, 0.0);\n#include <project_vertex>`);
+    s.fragmentShader = s.fragmentShader.replace('( 1.0 - getShadowMask() )', 'getShadowMask()');
+  };
+  return m;
+}
 
 /** Dessine tous les personnages. L'animation est calculée : jambes selon la distance parcourue, bras posés sur l'arme. */
 export class Characters {
@@ -31,7 +49,11 @@ export class Characters {
   private bodies: Record<Side, Body[]>;
   private guns: { mesh: THREE.InstancedMesh; amb: THREE.InstancedBufferAttribute; n: number }[];
   private blobs: THREE.InstancedMesh;
+  private gunCast: THREE.InstancedMesh; private flat = new THREE.Matrix4();
   private anim: Anim[] = Array.from({ length: MAX }, () => ({ phase: Math.random() * 6, vx: 0, vz: 0, lean: 0 }));
+  /** Ombres des personnages au soleil ; `reaches` dit si le soleil atteint un point. */
+  casting = true; castReach = 45; reaches: ((x: number, y: number, z: number) => boolean) | null = null;
+  private inSun = new Array<boolean>(MAX).fill(true); private turn = 0;
   /** Bouche du canon de chaque joueur, pour les traçantes et les flammes. */
   readonly muzzles = Array.from({ length: MAX }, () => V());
 
@@ -51,7 +73,9 @@ export class Characters {
         const mesh = new THREE.SkinnedMesh(g, mat); mesh.bind(skeleton, new THREE.Matrix4());
         mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.visible = false; mesh.boundingSphere = sphere; this.group.add(mesh); return mesh;
       });
-      return { near, far, amb, bones };
+      const ground = { value: 0 }, cast = new THREE.SkinnedMesh(m.far, shadowMaterial(ground, true)); cast.bind(skeleton, new THREE.Matrix4());
+      cast.matrixAutoUpdate = false; cast.receiveShadow = true; cast.visible = false; cast.boundingSphere = new THREE.Sphere(V(), 2.4); cast.renderOrder = 1; this.group.add(cast);
+      return { near, far, cast, amb, bones, ground };
     };
     this.bodies = { corsaires: Array.from({ length: 5 }, () => make('corsaires')), vigie: Array.from({ length: 5 }, () => make('vigie')) };
 
@@ -61,6 +85,9 @@ export class Characters {
       g.setAttribute('aAmb', amb); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.frustumCulled = false; mesh.receiveShadow = true; this.group.add(mesh);
       return { mesh, amb, n: 0 };
     });
+
+    this.gunCast = new THREE.InstancedMesh(rifle.far, shadowMaterial({ value: 0 }, false), MAX); this.gunCast.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.gunCast.frustumCulled = false; this.gunCast.receiveShadow = true; this.gunCast.renderOrder = 1; this.group.add(this.gunCast);
 
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const x = c.getContext('2d')!, gr = x.createRadialGradient(32, 32, 2, 32, 32, 32);
@@ -73,22 +100,30 @@ export class Characters {
 
   /** `eye` : position de la caméra, pour choisir la version fine ou légère de chaque personnage. */
   update(poses: readonly Pose[], dt: number, groundY: (i: number) => number, eye?: THREE.Vector3, range = 16) {
-    const used = { corsaires: 0, vigie: 0 }; let blobs = 0; for (const g of this.guns) g.n = 0;
-    for (const s of ['corsaires', 'vigie'] as const) for (const b of this.bodies[s]) b.near.visible = b.far.visible = false;
+    const used = { corsaires: 0, vigie: 0 }; let blobs = 0; this.turn++; for (const g of this.guns) g.n = 0; this.gunCast.count = 0;
+    for (const s of ['corsaires', 'vigie'] as const) for (const b of this.bodies[s]) b.near.visible = b.far.visible = b.cast.visible = false;
     poses.forEach((p, i) => {
-      if (!p.visible) return;
+      if (!p.visible && !p.cast) return;
       // Un coéquipier qui traverse la caméra n'est pas dessiné : on ne verrait que l'intérieur de sa tête
-      if (eye && p.dead < 0 && Math.hypot(p.x - eye.x, p.z - eye.z) < 0.5 && Math.abs(p.y + 1 - eye.y) < 1.2) return;
+      if (eye && p.visible && p.dead < 0 && Math.hypot(p.x - eye.x, p.z - eye.z) < 0.5 && Math.abs(p.y + 1 - eye.y) < 1.2) return;
       const g = groundY(i), near = !eye || Math.hypot(p.x - eye.x, p.y + 1 - eye.y, p.z - eye.z) < range, body = this.bodies[p.side][used[p.side]++];
-      (near ? body.near : body.far).visible = true; this.draw(p, i, dt, body, g, near);
+      if (p.visible) (near ? body.near : body.far).visible = true; const lit = this.casting && this.sunny(p, i, eye); body.cast.visible = lit; body.ground.value = g + 0.012;
+      body.cast.boundingSphere!.center.set(p.x - SUN_DIR.x * 1.7, g + 0.2, p.z - SUN_DIR.z * 1.7); this.draw(p, i, dt, body, g, near, lit);
       const k = clamp(1 - (p.y - g) * 0.6, 0.3, 1);
       this.blobs.setMatrixAt(blobs++, this.M.makeScale(k, 1, k).setPosition(p.x, g + 0.015, p.z));
     });
-    this.blobs.count = blobs; this.blobs.instanceMatrix.needsUpdate = true;
+    this.gunCast.instanceMatrix.needsUpdate = true; this.blobs.count = blobs; this.blobs.instanceMatrix.needsUpdate = true;
     for (const g of this.guns) { g.mesh.count = g.n; g.mesh.instanceMatrix.needsUpdate = true; g.amb.needsUpdate = true; }
   }
 
-  private draw(p: Pose, i: number, dt: number, body: Body, ground: number, near: boolean) {
+  /** Tête, taille ou pieds au soleil ? Demandé pour deux personnages par image, à tour de rôle : cela suffit à l'œil. */
+  private sunny(p: Pose, i: number, eye?: THREE.Vector3): boolean {
+    if (!this.reaches || (eye && Math.hypot(p.x - eye.x, p.z - eye.z) > this.castReach)) return false;
+    if ((i + this.turn) % 5 === 0) this.inSun[i] = [0.15, 0.9, 1.6].some((h) => this.reaches!(p.x, p.y + h, p.z));
+    return this.inSun[i];
+  }
+
+  private draw(p: Pose, i: number, dt: number, body: Body, ground: number, near: boolean, lit: boolean) {
     const J = this.models[p.side].j, an = this.anim[i], B = body.bones, L = this.light;
     this.scenery.ambient(p.x, p.z, L);
     // Plancher de lumière : un adversaire à l'ombre doit rester lisible
@@ -179,12 +214,15 @@ export class Characters {
     }
 
     // L'arme échappe des mains et tombe à plat
-    const gun = this.guns[near ? 0 : 1], n = gun.n++;
     if (dying) {
       const d = clamp(t / 0.5, 0, 1), y0 = p.y + 1.3 * (1 - d * d), side = 0.35 * d;
       this.q.setFromEuler(this.e.set(p.pitch * (1 - d), p.yaw + d * (0.9 + i * 0.7), d * 1.5));
       this.M.makeRotationFromQuaternion(this.q).setPosition(p.x - Math.sin(p.yaw) * 0.4 + cs * side, Math.max(ground + 0.03, y0), p.z - Math.cos(p.yaw) * 0.4 - sn * side);
     } else this.M.multiplyMatrices(this.R, this.gunM);
-    gun.mesh.setMatrixAt(n, this.M); gun.amb.setXYZ(n, L.r, L.g, L.b);
+    if (p.visible) { const gun = this.guns[near ? 0 : 1], n = gun.n++; gun.mesh.setMatrixAt(n, this.M); gun.amb.setXYZ(n, L.r, L.g, L.b); }
+    if (lit) { // même écrasement que la silhouette, écrit ici dans la matrice de l'arme
+      const kx = -SUN_DIR.x / SUN_DIR.y, kz = -SUN_DIR.z / SUN_DIR.y, y = ground + 0.012;
+      this.flat.set(1, kx, 0, -kx * y, 0, 0, 0, y, 0, kz, 1, -kz * y, 0, 0, 0, 1); this.gunCast.setMatrixAt(this.gunCast.count++, this.flat.multiply(this.M));
+    }
   }
 }

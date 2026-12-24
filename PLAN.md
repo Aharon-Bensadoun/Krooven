@@ -66,9 +66,12 @@ Style retenu : **dessin animé**, comme les personnages. Demandée le 23 décemb
 4. **Fumée** : un fumigène à lancer, dont la fumée arrête la vue des bots et que les balles trouent.
 5. **Sons** : tirs, pas selon le sol, impacts, ambiance de port.
 
-État au 24 décembre 2026 : matières, décor et fumée faits (points 1, 2 et 4), poussière dorée et mouettes en place. Mesuré ce jour sur l'Intel Iris Xe, en 1080p : 61 à 64 images/s en qualité haute sans limite, 59 avec trois nuages de fumée ouverts, 58 à 59 en automatique sur un écran 60 Hz, 17 Mo à charger. Restent la lumière finale et les sons.
+État au 24 décembre 2026 : les cinq points sont faits. Mesuré ce jour sur l'Intel Iris Xe, en 1080p, avec la lumière finale et tous les sons : 62 images/s en qualité haute sans limite, 63 avec trois nuages de fumée ouverts, 59 en automatique sur un écran 60 Hz, 17 Mo à charger.
 
-**Jeu au doigt** (demandé le 24 décembre 2026) : fait. Manche, regard, boutons, aide à la visée, tir automatique, image couchée si le téléphone reste debout. Essayé sur téléphones et tablette imités dans Chrome ; avec un processeur ralenti quatre fois, 44 à 50 images/s. Reste à essayer sur de vrais téléphones, surtout un iPhone.
+- **Lumière** : ombre portée de chaque personnage (la sienne comprise) sur le sol au soleil, sol assombri au pied des murs et des objets, vingt faisceaux dorés aux passages entre ombre et soleil, éblouissement face au soleil, couleurs finales. Les objets lointains ont une version légère, ce qui paie tout le reste.
+- **Sons** : 107 sons calculés au chargement, aucun fichier audio. Cinq sols (pavés, dalles, bois, tôle, eau), douilles, ricochets, balles qui frôlent, écho propre aux ruelles, au quai et à la halle, mer, vent et bruits du port. Contrôlés par la mesure (niveaux, spectres, enregistrement de parties sans saturation), pas encore à l'oreille.
+
+**Jeu au doigt** (demandé le 24 décembre 2026) : fait. Manche, regard, boutons, aide à la visée, tir automatique, image couchée si le téléphone reste debout. Essayé sur téléphones et tablette imités dans Chrome ; avec un processeur ralenti quatre fois, 38 à 50 images/s selon les essais. Reste à essayer sur de vrais téléphones, surtout un iPhone.
 
 Terminée quand :
 

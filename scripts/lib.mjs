@@ -14,7 +14,7 @@ export async function open({ gpu, width = 1920, height = 1080, vsync = true, que
   const page = await browser.newPage({ viewport: { width, height }, ...(phone && { hasTouch: true, isMobile: true, deviceScaleFactor: phone }) });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e.stack ?? e)));
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${m.type()}] ${m.text()}`); });
+  page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !m.text().includes('ScriptProcessorNode')) errors.push(`[${m.type()}] ${m.text()}`); });
   const t = Date.now();
   await page.goto(`${URL}?${query}`);
   await page.waitForSelector('#jouer', { timeout: 40000 });

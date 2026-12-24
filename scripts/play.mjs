@@ -1,5 +1,7 @@
 // Joue pour de vrai (souris et clavier) et prend des captures. Usage : node scripts/play.mjs [secondes] [camp] [niveau] [gpu] [continu|manches]
+// Avec SONS=1, enregistre ce que le joueur entend dans captures/sons/partie.wav et compte les sons joués.
 // En continu, le score saute près du but à mi-temps, pour voir aussi la fin de partie.
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { open } from './lib.mjs';
 const [sec = '40', side = 'vigie', level = 'matelot', gpu, mode = 'manches'] = process.argv.slice(2);
 const W = 1600, H = 900;
@@ -8,6 +10,13 @@ await page.check(`input[value=${side}]`, { force: true }); await page.check(`inp
 await page.check(`input[value=${mode}]`, { force: true }); await page.click('#jouer'); await page.waitForTimeout(500);
 const lock = await page.evaluate(() => ({ locked: document.pointerLockElement?.id ?? null, state: krooven.state, side: krooven.sim.sideOf(0) }));
 console.log({ loadMs, gpuName, ...lock });
+if (process.env.SONS) await page.waitForFunction(() => krooven.sound.out);
+if (process.env.SONS) await page.evaluate(() => {
+  const S = krooven.sound, c = S.out.context, t = c.createScriptProcessor(4096, 2, 2), e = (window.ecoute = { blocs: [], compte: {}, rate: c.sampleRate }), pick = S.pick.bind(S);
+  S.pick = (n) => { e.compte[n] = (e.compte[n] ?? 0) + 1; return pick(n); };
+  t.onaudioprocess = (v) => { const g = v.inputBuffer.getChannelData(0), d = v.inputBuffer.getChannelData(1), b = new Int16Array(g.length * 2); for (let i = 0; i < g.length; i++) { b[i * 2] = Math.max(-1, Math.min(1, g[i])) * 32767; b[i * 2 + 1] = Math.max(-1, Math.min(1, d[i])) * 32767; } e.blocs.push(b); };
+  S.out.connect(t).connect(c.destination);
+});
 
 let mx = W / 2, my = H / 2; await page.mouse.move(mx, my);
 /** Tourne la vue de (dx, dy) pixels de souris ; se recentre par un saut que le jeu ignore. */
@@ -61,4 +70,9 @@ await page.keyboard.down('Tab'); await page.waitForTimeout(120); await page.scre
 const last = await read();
 console.log(log.join('\n')); console.log('boucles de jeu du robot :', n, '| vie', last.hp, '| score', last.score, '| éliminations', last.kills, '| morts', last.deaths, '|', last.fps.toFixed(0), 'i/s');
 console.log(errors.length ? `ERREURS (${errors.length})\n` + [...new Set(errors)].slice(0, 10).join('\n') : 'aucune erreur');
+if (process.env.SONS) {
+  const { compte, rate, data } = await page.evaluate(() => { const e = window.ecoute, n = e.blocs.reduce((s, b) => s + b.length, 0), a = new Int16Array(n); let o = 0; for (const b of e.blocs) { a.set(b, o); o += b.length; } const u = new Uint8Array(a.buffer); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return { compte: e.compte, rate: e.rate, data: btoa(s) }; });
+  const d = Buffer.from(data, 'base64'), h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUInt32LE(36 + d.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(2, 22); h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 4, 28); h.writeUInt16LE(4, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(d.length, 40);
+  mkdirSync('captures/sons', { recursive: true }); writeFileSync('captures/sons/partie.wav', Buffer.concat([h, d])); console.log('sons joués :', Object.entries(compte).sort((a, b) => b[1] - a[1]).map(([n, k]) => `${n} ${k}`).join(', '));
+}
 await browser.close();

@@ -10,7 +10,7 @@ for (const v of views) {
     const k = window.krooven, r = k.renderer; document.querySelector('#menu').hidden = true;
     k.camera.fov = 74; k.camera.position.set(x, y, z); k.camera.rotation.set(pitch * Math.PI / 180, yaw * Math.PI / 180, 0, 'YXZ'); k.camera.updateProjectionMatrix(); k.camera.updateMatrixWorld();
     let scene = k.scenery.group; while (scene.parent) scene = scene.parent;
-    r.clear(); r.render(scene, k.camera);
+    k.scenery.update(8, k.camera.position, 1, k.level.raycast(k.camera.position, { x: -0.8 / 1.0554, y: 0.52 / 1.0554, z: -0.45 / 1.0554 }, 60) === null); r.clear(); r.render(scene, k.camera);
     window.__shot = r.domElement.toDataURL('image/jpeg', 0.9);
   }, [x, y, z, yaw, pitch]);
   const data = await page.evaluate(() => window.__shot);

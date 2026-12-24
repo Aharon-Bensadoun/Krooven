@@ -4,11 +4,14 @@ import { GRID_STEP, SCALE } from '../world/bake';
 import { buildWorld, worldHash, type Group } from '../world/build';
 import { SKY_GLSL, SUN, SUN_COLOR } from '../world/sky';
 import { Life } from './life';
+import { contactMap, Sunlight } from './light';
 import { mergeProps, type PropSet } from './props';
 import { makeNoise, type Materials } from './textures';
 
 /** Quartiers du décor (x, z), et distance au-delà de laquelle les pièces fines ne se voient plus, en mètres. */
 const BLOCK = [44, 40], FINE = { block: 22, reach: 42 };
+/** Objets du port : côté des groupes en mètres, et part de la distance ci-dessus où l'on montre la forme fine. */
+const NEAR = { block: 11, part: 0.38 };
 export const SUN_DIR = new THREE.Vector3(SUN.x, SUN.y, SUN.z);
 
 /** Brume dorée vers le soleil, bleutée à l'opposé. Partagée par tous les matériaux du monde. */
@@ -23,12 +26,17 @@ export class Scenery {
   readonly group = new THREE.Group();
   readonly sun: THREE.DirectionalLight;
   readonly noise = makeNoise();
+  /** Le même bruit, lisible par le reste du jeu : il dit où sont les flaques. */
+  get noiseData() { return this.noise.image.data as Uint8Array; }
   /** Ciel flouté par niveaux, pour les reflets. */
   readonly skyEnv: THREE.WebGLCubeRenderTarget;
   private skyBox: THREE.WebGLCubeRenderTarget;
   private time = { value: 0 };
   private fine: THREE.Mesh[] = [];
+  private props: { near: THREE.Mesh; far: THREE.Mesh }[] = [];
   private life = new Life(SUN_DIR);
+  private contact: ReturnType<typeof contactMap>;
+  readonly light = new Sunlight(this.noise);
   private boats: { mesh: THREE.Object3D; ph: number }[] = [];
   private grid: Uint8Array | null = null;
   private gw = 0;
@@ -40,18 +48,22 @@ export class Scenery {
     this.sun = new THREE.DirectionalLight(new THREE.Color(...SUN_COLOR), Math.PI);
     this.skyBox = this.renderSky(1024, THREE.UnsignedByteType, true);
     this.skyEnv = this.renderSky(128, THREE.HalfFloatType, false);
+    this.contact = contactMap(map);
     this.buildWorldMeshes(bake, opts.materials);
     this.buildSkyMesh();
     this.buildSea();
     this.buildProps(opts.props);
     this.buildBoats(opts.props);
     this.setupShadow(opts.shadow);
-    this.group.add(this.life.group);
+    this.group.add(this.life.group, this.light.group);
   }
 
-  update(t: number, eye: THREE.Vector3) {
-    this.time.value = t; this.life.update(t, eye);
+  /** `sunlit` : le soleil est visible depuis l'œil. */
+  update(t: number, eye: THREE.Vector3, dt = 0, sunlit = false) {
+    this.time.value = t; this.life.update(t, eye); this.light.update(t, dt, sunlit);
     for (const m of this.fine) m.visible = this.renderer.shadowMap.needsUpdate || m.geometry.boundingBox!.distanceToPoint(eye) < this.reach;
+    const all = this.renderer.shadowMap.needsUpdate; // l'ombre se calcule avec les formes fines
+    for (const { near, far } of this.props) { near.visible = all || near.geometry.boundingBox!.distanceToPoint(eye) < this.reach * NEAR.part; far.visible = !near.visible; }
     for (const b of this.boats) {
       b.mesh.position.y = -1.62 + Math.sin(t * 0.9 + b.ph) * 0.07;
       b.mesh.rotation.z = Math.sin(t * 0.7 + b.ph * 2) * 0.035; b.mesh.rotation.x = Math.sin(t * 0.55 + b.ph) * 0.02;
@@ -81,15 +93,15 @@ export class Scenery {
     m.customProgramCacheKey = () => `krooven-${o.wet ? 'w' : ''}${o.glass ? 'g' : ''}${o.instanced ? 'i' : ''}${o.skinned ? 's' : ''}${o.round ? 'r' : ''}`;
     m.onBeforeCompile = (s) => {
       s.uniforms.uSky = { value: this.skyEnv.texture };
-      s.uniforms.uNoise = { value: this.noise };
+      s.uniforms.uNoise = { value: this.noise }; s.uniforms.uPied = { value: this.contact.map }; s.uniforms.uAire = { value: this.contact.area };
       if (o.skinned) s.uniforms.uAmb = o.skinned;
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>\n${o.instanced ? 'attribute vec3 aAmb;' : o.skinned ? 'uniform vec3 uAmb;' : 'attribute vec3 bake;'}\nvarying vec3 vBake; varying vec3 vWPos; varying vec3 vWNor;`)
         .replace('#include <fog_vertex>', o.instanced
           ? `vWPos = (instanceMatrix * vec4(transformed, 1.0)).xyz; vWNor = normalize(mat3(instanceMatrix) * objectNormal); vBake = aAmb * (0.78 + 0.3 * vWNor.y);`
           : o.skinned ? 'vWPos = transformed; vWNor = normalize(objectNormal); vBake = uAmb;'
-          : `vWPos = transformed; vWNor = objectNormal; vBake = bake * bake * ${SCALE.toFixed(1)};`);
-      let f = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform samplerCube uSky; uniform sampler2D uNoise;\nvarying vec3 vBake; varying vec3 vWPos; varying vec3 vWNor;\n${FOG_PARS}`);
+          : `vWPos = transformed; vWNor = objectNormal; vBake = bake * bake * ${SCALE.toFixed(1)}; vBake += vec3(0.1, 0.105, 0.135) * exp(-dot(vBake, vec3(1.6)));`); // un joueur caché sous la halle doit rester visible
+      let f = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform samplerCube uSky; uniform sampler2D uNoise, uPied; uniform vec4 uAire;\nvarying vec3 vBake; varying vec3 vWPos; varying vec3 vWNor;\n${FOG_PARS}`);
       if (o.wet) f = f.replace('#include <map_fragment>', /* glsl */ `
         vec4 tex = texture2D(map, vMapUv); diffuseColor.rgb *= tex.rgb;
         float flatUp = step(0.9, vWNor.y);
@@ -103,7 +115,8 @@ export class Scenery {
       const fondu = o.round ? ` reflectedLight.directDiffuse *= smoothstep(0.04, 0.42, dot(normalize(vWNor), vec3(${SUN_DIR.toArray().map((v) => v.toFixed(4)).join(', ')})));` : '';
       f = f.replace('#include <aomap_fragment>', fondu + (o.skinned
         ? 'vec3 wN = inverseTransformDirection(normal, viewMatrix); reflectedLight.indirectDiffuse = vBake * (0.8 + 0.38 * wN.y) * diffuseColor.rgb;'
-        : 'reflectedLight.indirectDiffuse = vBake * diffuseColor.rgb;'));
+        : o.wet ? 'float pied = flatUp > 0.5 ? texture2D(uPied, (vWPos.xz - uAire.xy) * uAire.zw).r : mix(0.7, 1.0, smoothstep(0.0, 0.6, vWPos.y)); reflectedLight.directDiffuse *= mix(1.0, pied, 0.45); reflectedLight.indirectDiffuse = vBake * pied * diffuseColor.rgb;'
+        : 'reflectedLight.indirectDiffuse = vBake * mix(0.66, 1.0, smoothstep(-0.02, 0.55, vWPos.y)) * diffuseColor.rgb;'));
       let extra = '';
       if (o.wet) extra = /* glsl */ `
         if (flatUp > 0.5) {
@@ -232,6 +245,9 @@ export class Scenery {
         float ridge(float a, float f, float s) { return sin(a * f + s) * 0.5 + sin(a * f * 2.3 + s * 1.7) * 0.28 + sin(a * f * 5.1 + s * 0.6) * 0.12; }
         void main() {
           vec3 d = normalize(vD); vec3 c = textureCube(uBox, d).rgb; c = c * c * 4.0;
+          // Ciel lavé par l'orage : bleu profond en haut, miel vers le soleil
+          float up = smoothstep(0.02, 0.62, d.y), s = max(dot(d, vec3(${SUN.x.toFixed(5)}, ${SUN.y.toFixed(5)}, ${SUN.z.toFixed(5)})), 0.0), g0 = dot(c, vec3(0.3, 0.55, 0.15));
+          c = mix(vec3(g0), c, 1.3) * mix(vec3(1.0), vec3(0.56, 0.86, 1.22), up * (1.0 - 0.75 * s * s)) * (1.0 + vec3(0.2, 0.06, -0.12) * pow(s, 3.0));
           // Collines de la côte, dans la brume
           float a = atan(d.z, d.x);
           float h1 = 0.055 + 0.03 * ridge(a, 3.0, 1.0), h2 = 0.03 + 0.02 * ridge(a, 5.0, 4.0);
@@ -273,14 +289,16 @@ export class Scenery {
     this.group.add(sea);
   }
 
-  /** Pointus marseillais amarrés au quai. */
   /** Tonneaux, étals, pots, filets… : un seul dessin par quartier. */
   private buildProps(set: PropSet) {
     const mat = this.patch(new THREE.MeshLambertMaterial({ map: set.map }), { round: true }), cells = new Map<string, Prop[]>();
-    for (const p of this.map.props) { const k = `${Math.floor(p.x / BLOCK[0])} ${Math.floor(p.z / BLOCK[1])}`; cells.set(k, [...(cells.get(k) ?? []), p]); }
+    for (const p of this.map.props) { const k = `${Math.floor(p.x / NEAR.block)} ${Math.floor(p.z / NEAR.block)}`; cells.set(k, [...(cells.get(k) ?? []), p]); }
     for (const list of cells.values()) {
-      const g = mergeProps(list, set, (x, z, out) => this.ambient(x, z, out)); if (!g) continue;
-      const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m);
+      const [near, far] = [set.shapes, set.far].map((shapes) => {
+        const g = mergeProps(list, shapes, (x, z, out) => this.ambient(x, z, out)); if (!g) return null;
+        const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); return m;
+      });
+      if (near && far) this.props.push({ near, far });
     }
   }
 

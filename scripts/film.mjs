@@ -31,9 +31,9 @@ if (mode === 'cherche') {
   const note = (x) => x.tues * 2 + x.tetes + Math.min(x.vie, 70) / 25 + Math.min(x.vue, 12) / 5; all.sort((x, y) => note(y) - note(x)); console.log('graine:éliminations:morts', tot.join(' ')); console.table(all.slice(0, 14)); process.exit(0);
 }
 if (mode === 'sons') { // les vrais sons du jeu, pour le mixage
-  const { browser, page: p } = await page(), dir = 'captures/film/sons'; mkdirSync(dir, { recursive: true });
-  const L = await p.evaluate(async () => { const S = window.krooven.sound; await S.prepare(); const b64 = (a) => { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); }; return [...Object.entries(S.buf).map(([n, b]) => [n, b64(b.getChannelData(0))]), ['salle-g', b64(S.reverb.getChannelData(0))], ['salle-d', b64(S.reverb.getChannelData(1))]]; });
-  for (const [n, d] of L) writeFileSync(`${dir}/${n}.f32`, Buffer.from(d, 'base64')); console.log(L.length, 'sons'); await browser.close(); process.exit(0);
+  const dir = 'captures/film/sons', { allSounds, placeResponse } = await import('../src/client/synth.ts'); mkdirSync(dir, { recursive: true }); let n = 0;
+  const ecrit = (nom, d, rate) => { const k = 44100 / rate, x = new Float32Array(Math.floor(d.length * k)); for (let i = 0; i < x.length; i++) { const q = i / k, a = Math.floor(q); x[i] = d[a] + ((d[a + 1] ?? d[a]) - d[a]) * (q - a); } writeFileSync(`${dir}/${nom}.f32`, Buffer.from(x.buffer)); n++; };
+  for (const { name, k, clip } of allSounds()) ecrit(name + k, clip.ch[0], clip.rate); placeResponse('rue').ch.forEach((d, i) => ecrit('salle-' + 'gd'[i], d, 44100)); console.log(n, 'sons'); process.exit(0);
 }
 if (mode === 'tourne') {
   const plans = JSON.parse(readFileSync(a[0], 'utf8')).filter((p) => !a[1] || a[1].split(',').includes(p.nom)); const cam = readFileSync('scripts/film-cameras.js', 'utf8');

@@ -48,9 +48,9 @@ function buildPortSalin(): GameMap {
   const crate = (x: number, z: number, size = 1.2, y0 = 0) => add('crate', 'bois', x - size / 2, z - size / 2, x + size / 2, z + size / 2, y0, y0 + size);
   const container = (mat: Mat, x0: number, z0: number, x1: number, z1: number, y0 = 0) => add('container', mat, x0, z0, x1, z1, y0, y0 + 2.6);
   const put = (kind: PropKind, x: number, z: number, yaw = 0, y = 0, scale = 1) => props.push({ kind, x, y, z, yaw, scale });
-  const barrel = (x: number, z: number, y0 = 0) => { add('barrel', 'acier', x - 0.32, z - 0.32, x + 0.32, z + 0.32, y0, y0 + 0.95); put('tonneau', x, z, (x * 7.3 + z * 3.1) % 6.28, y0); };
+  const barrel = (x: number, z: number, y0 = 0) => { add('barrel', 'bois', x - 0.32, z - 0.32, x + 0.32, z + 0.32, y0, y0 + 0.95); put('tonneau', x, z, (x * 7.3 + z * 3.1) % 6.28, y0); };
   /** Objet qui arrête les joueurs et les balles : sx, sz et h donnent son volume. */
-  const solid = (kind: PropKind, x: number, z: number, sx: number, sz: number, h: number, yaw = 0, y = 0, scale = 1) => { add('prop', 'bois', x - sx / 2, z - sz / 2, x + sx / 2, z + sz / 2, y, y + h); put(kind, x, z, yaw, y, scale); };
+  const solid = (kind: PropKind, x: number, z: number, sx: number, sz: number, h: number, yaw = 0, y = 0, scale = 1) => { add('prop', kind === 'ancre' ? 'acier' : kind === 'olivier' || kind === 'bougainvillier' ? 'pierre' : 'bois', x - sx / 2, z - sz / 2, x + sx / 2, z + sz / 2, y, y + h); put(kind, x, z, yaw, y, scale); };
 
   // Sol et quai
   add('box', 'sol', -56, -28.4, 56, 40, -2.5, 0);

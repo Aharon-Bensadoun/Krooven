@@ -24,7 +24,7 @@ for p in plan:
     t0 += p['sec']
 ir = np.stack([np.interp(np.arange(0, len(son('salle-g')) - 1, SJ / SR), np.arange(len(son('salle-g'))), son('salle-' + c)) for c in 'gd'], 1); ir /= np.sqrt((ir ** 2).sum(0)) * 1.0
 w = np.stack([fftconvolve(salle[:, c], ir[:, c])[:len(sec)] for c in range(2)], 1); jeu = (sec + w * .8)[:N]
-mer = tire('sea', 1); mer = np.tile(mer, int(np.ceil(N / len(mer))) + 1); lvl = np.interp(np.arange(N) / SR, [0, 2.6, 3.8, D - 3.8, D - 2.4, D], [.55, .5, .1, .1, .42, .3]); jeu += np.stack([mer[:N], mer[len(mer) // 3:][:N] if len(mer[len(mer) // 3:]) >= N else np.roll(mer, 9000)[:N]], 1) * lvl[:, None]
+mer = tire('sea0', 1); mer = np.tile(mer, int(np.ceil(N / len(mer))) + 1); lvl = np.interp(np.arange(N) / SR, [0, 2.6, 3.8, D - 3.8, D - 2.4, D], [.55, .5, .1, .1, .42, .3]); jeu += np.stack([mer[:N], mer[len(mer) // 3:][:N] if len(mer[len(mer) // 3:]) >= N else np.roll(mer, 9000)[:N]], 1) * lvl[:, None]
 _, m = wavfile.read('captures/film/musique.wav'); m = m[:N] / 32768; m = np.pad(m, ((0, N - len(m)), (0, 0)))
 # La musique s'efface un peu à chaque coup de feu
 e = np.abs(sec[:N]).max(1); k = np.exp(-1 / (SR * .16)); bloc = 64; pic = e[:N // bloc * bloc].reshape(-1, bloc).max(1); y = np.zeros(len(pic)); v = 0; kb = k ** bloc

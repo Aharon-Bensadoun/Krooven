@@ -3,23 +3,26 @@ import { gltfLoader } from './gltf';
 import type { Prop, PropKind } from '../sim/map';
 import { SCALE } from '../world/bake';
 
-/** Objets du port : une forme par genre, une seule image pour tous. */
-export interface PropSet { shapes: Partial<Record<PropKind, THREE.BufferGeometry>>; map: THREE.Texture }
+type Shapes = Partial<Record<PropKind, THREE.BufferGeometry>>;
+/** Objets du port : une forme par genre, une autre plus légère pour le lointain, une seule image pour tous. */
+export interface PropSet { shapes: Shapes; far: Shapes; map: THREE.Texture }
 
 export async function loadProps(anisotropy: number): Promise<PropSet> {
-  const shapes: PropSet['shapes'] = {}; let map = new THREE.Texture();
+  const shapes: Shapes = {}, far: Shapes = {}; let map = new THREE.Texture();
   // Sans ces objets, le jeu reste jouable : on démarre quand même
-  const g = await gltfLoader().loadAsync('./objets/objets.glb').catch((e: unknown) => { console.error('Objets du port absents', e); return null; });
+  const read = (f: string) => gltfLoader().loadAsync(`./objets/${f}.glb`).catch((e: unknown) => { console.error('Objets du port absents', e); return null; });
+  const [g, l] = await Promise.all([read('objets'), read('loin')]);
   g?.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { shapes[m.name as PropKind] = m.geometry; map = (m.material as THREE.MeshStandardMaterial).map ?? map; } });
+  l?.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) far[m.name as PropKind] = m.geometry; });
   map.anisotropy = anisotropy;
-  return { shapes, map };
+  return { shapes, far, map };
 }
 
 /** Réunit des objets en une seule forme, avec leur lumière ambiante : plus sombre au ras du sol et sous les objets. */
-export function mergeProps(list: Prop[], set: PropSet, ambient: (x: number, z: number, out: THREE.Color) => THREE.Color): THREE.BufferGeometry | null {
+export function mergeProps(list: Prop[], shapes: Shapes, ambient: (x: number, z: number, out: THREE.Color) => THREE.Color): THREE.BufferGeometry | null {
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], light: number[] = [], idx: number[] = [], c = new THREE.Color();
   for (const p of list) {
-    const g = set.shapes[p.kind]; if (!g) continue;
+    const g = shapes[p.kind]; if (!g) continue;
     const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, base = pos.length / 3, co = Math.cos(p.yaw), si = Math.sin(p.yaw), k = p.scale;
     ambient(p.x, p.z, c).multiplyScalar(1.3).addScalar(0.02);
     for (let i = 0; i < P.count; i++) {
