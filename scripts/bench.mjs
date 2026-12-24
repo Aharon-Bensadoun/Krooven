@@ -4,13 +4,15 @@ const runs = [
   { nom: 'Intel, qualité haute, sans limite', gpu: 'intel', vsync: false, q: 'haute' },
   { nom: 'Intel, automatique, écran 60 Hz', gpu: 'intel', vsync: true, q: 'auto' },
   { nom: 'Fumée partout, Intel, qualité haute, sans limite', gpu: 'intel', vsync: false, q: 'haute', fumee: true },
+  { nom: 'Téléphone imité (844 x 390, Intel, processeur ralenti 4 fois)', gpu: 'intel', vsync: true, q: 'auto', width: 844, height: 390, phone: 3, frein: 4, fumee: true },
   { nom: 'RTX, qualité haute, sans limite', gpu: 'nvidia', vsync: false, q: 'haute' },
 ];
 const only = process.argv[2];
 for (const r of runs) {
   if (only && !r.nom.startsWith(only)) continue;
   const { browser, page, errors, gpuName, loadMs } = await open(r);
-  await page.selectOption('#quality', r.q); await page.click('#jouer'); await page.waitForTimeout(3500);
+  if (r.frein) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: r.frein });
+  await page.selectOption('#quality', r.q); await (r.phone ? page.tap('#jouer') : page.click('#jouer')); await page.waitForTimeout(3500);
   await page.keyboard.down('KeyW');
   // Pire cas : trois nuages gardés ouverts autour du joueur, sans l'aveugler
   if (r.fumee) await page.evaluate(() => { let i = 0; setInterval(() => { const k = krooven, a = k.input.yaw + [0, 0.7, -0.7][i++ % 3]; k.sim.smoke.toss(k.me.eye(), a, 0.1, { x: 0, y: 0, z: 0 }); }, 3000); });

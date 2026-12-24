@@ -33,6 +33,8 @@ export class Scenery {
   private grid: Uint8Array | null = null;
   private gw = 0;
   bakeOk = false;
+  /** Distance d'affichage des pièces fines ; réduite au téléphone. */
+  reach = FINE.reach;
 
   constructor(private renderer: THREE.WebGLRenderer, readonly map: GameMap, bake: Uint8Array | null, opts: { shadow: number; materials: Materials; props: PropSet }) {
     this.sun = new THREE.DirectionalLight(new THREE.Color(...SUN_COLOR), Math.PI);
@@ -49,7 +51,7 @@ export class Scenery {
 
   update(t: number, eye: THREE.Vector3) {
     this.time.value = t; this.life.update(t, eye);
-    for (const m of this.fine) m.visible = this.renderer.shadowMap.needsUpdate || m.geometry.boundingBox!.distanceToPoint(eye) < FINE.reach;
+    for (const m of this.fine) m.visible = this.renderer.shadowMap.needsUpdate || m.geometry.boundingBox!.distanceToPoint(eye) < this.reach;
     for (const b of this.boats) {
       b.mesh.position.y = -1.62 + Math.sin(t * 0.9 + b.ph) * 0.07;
       b.mesh.rotation.z = Math.sin(t * 0.7 + b.ph * 2) * 0.035; b.mesh.rotation.x = Math.sin(t * 0.55 + b.ph) * 0.02;

@@ -1,5 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
+import { ASSIST, aid, nudge } from './client/assist';
 import { Sound } from './client/audio';
 import { Characters, type Pose } from './client/characters';
 import { loadModels } from './client/models';
@@ -11,7 +12,9 @@ import { Quality } from './client/quality';
 import { Scenery } from './client/scenery';
 import { SmokeView } from './client/smoke';
 import { loadProps } from './client/props';
+import { Stage } from './client/stage';
 import { loadMaterials } from './client/textures';
+import { Touch } from './client/touch';
 import { Viewmodel } from './client/viewmodel';
 import { Level } from './sim/level';
 import { PORT_SALIN } from './sim/map';
@@ -20,7 +23,7 @@ import { Nav } from './sim/nav';
 import type { Player } from './sim/player';
 import { DT, NONSTOP, Sim } from './sim/sim';
 import { SMOKE } from './sim/smoke';
-import type { Cmd, Vec3 } from './sim/types';
+import { Btn, type Cmd, type Vec3 } from './sim/types';
 import { KR7, recoilAt, spreadAngle } from './sim/weapon';
 import { SUN } from './world/sky';
 
@@ -28,6 +31,8 @@ const params = new URLSearchParams(location.search);
 const canvas = document.querySelector<HTMLCanvasElement>('#vue')!;
 const hudEl = document.querySelector<HTMLElement>('#hud')!;
 const menuEl = document.querySelector<HTMLElement>('#menu')!;
+/** Téléphone ou tablette : un écran tactile, et ni souris ni pavé. */
+const PHONE = navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer: fine)').matches;
 /** Part du recul suivie par la caméra ; le reste se lit dans le relèvement de l'arme. */
 const VIEW_KICK = 0.6;
 
@@ -36,7 +41,7 @@ const snap = (p: Player): Snap => ({ x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.
 
 async function boot() {
   menuEl.innerHTML = '<p class="chargement">Chargement du port…</p>';
-  const settings = loadSettings();
+  const settings = loadSettings(PHONE), light = PHONE || settings.quality === 'basse', stage = new Stage(document.querySelector<HTMLElement>('#scene')!);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: params.get('aa') !== '0', powerPreference: 'high-performance', stencil: false });
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
   renderer.autoClear = false; renderer.info.autoReset = false;
@@ -44,19 +49,23 @@ async function boot() {
   const [level, nav, bake, models, materials, props] = await Promise.all([
     Level.load(PORT_SALIN), Nav.load(PORT_SALIN),
     fetch('./bake/port-salin.bin').then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null),
-    loadModels(settings.quality === 'basse' ? 1 : 4),
-    loadMaterials(settings.quality === 'basse' ? 2 : 8),
-    loadProps(settings.quality === 'basse' ? 1 : 4),
+    loadModels(light ? 1 : 4),
+    loadMaterials(light ? 2 : 8),
+    loadProps(light ? 1 : 4),
     document.fonts.load('400 30px "Saira Stencil One"').catch(() => null),
   ]);
-  const quality = new Quality(renderer, settings.quality);
-  const scenery = new Scenery(renderer, PORT_SALIN, bake, { shadow: settings.quality === 'basse' ? 2048 : 4096, materials, props });
+  const quality = new Quality(renderer, settings.quality, stage, PHONE);
+  const scenery = new Scenery(renderer, PORT_SALIN, bake, { shadow: light ? 2048 : 4096, materials, props });
+  if (PHONE) scenery.reach = 28;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.06, 700);
   const chars = new Characters(scenery, models), fx = new Effects(), vm = new Viewmodel(scenery.skyEnv.texture, models);
-  const smoke = new SmokeView(level, scenery, settings.quality === 'basse' ? 3 : 5);
+  const smoke = new SmokeView(level, scenery, light ? 3 : 5);
   scene.add(scenery.group, chars.group, fx.group, smoke.group);
   const sound = new Sound(), input = new Input(canvas), hud = new Hud(hudEl, PORT_SALIN), menu = new Menu(menuEl, settings);
-  sound.volume = settings.volume; input.sens = settings.sens;
+  const touch = new Touch(document.querySelector<HTMLElement>('#tactile')!, stage, input);
+  sound.volume = settings.volume; sound.light = PHONE; input.sens = settings.sens; input.sensT = settings.sensT; input.tactile = menu.tactile = PHONE;
+  // Ordinateur à écran tactile : on suit ce qui a servi à toucher « Jouer »
+  document.addEventListener('pointerdown', (e) => { if (state !== 'jeu') input.tactile = menu.tactile = e.pointerType !== 'mouse'; }, true);
 
   let sim = attract(), me = sim.players[0];
   let state: 'accueil' | 'jeu' | 'pause' = 'accueil';
@@ -85,22 +94,30 @@ async function boot() {
   }
 
   async function enter(fresh: boolean) {
+    if (input.tactile) {
+      // Son et plein écran se demandent dans le geste même, avant toute attente
+      const ready = sound.start(); input.locked = false; const full = input.enterTouch(settings.plein); await ready; if (fresh) newGame();
+      state = 'jeu'; menu.hide(); hudEl.hidden = false; touch.show(true); layout(); await full; layout(); return;
+    }
     await sound.start();
     if (fresh) newGame();
-    state = 'jeu'; menu.hide(); hudEl.hidden = false; await input.enter(settings.plein);
+    state = 'jeu'; menu.hide(); hudEl.hidden = false; layout(); await input.enter(settings.plein);
   }
+  /** Taille de l'image, couchée ou non, selon l'écran et le moment. */
+  function layout() { const t = state === 'jeu' && input.tactile; stage.fit(t); hudEl.parentElement!.classList.toggle('au-doigt', t); hud.tactile = t; quality.apply(); }
   menu.onPlay = () => void enter(true);
   menu.onResume = () => void enter(false);
-  menu.onChange = (s) => { sound.volume = s.volume; input.sens = s.sens; if (quality.mode !== s.quality) quality.setMode(s.quality); };
-  input.onLockChange = (locked) => { if (!locked && state === 'jeu') { state = 'pause'; sound.suspend(); if (sim.phase === 'over') finish(); else menu.show('pause'); } else if (locked) sound.resume(); };
+  menu.onChange = (s) => { sound.volume = s.volume; input.sens = s.sens; input.sensT = s.sensT; if (quality.mode !== s.quality) quality.setMode(s.quality); };
+  input.onLockChange = (locked) => { if (!locked && state === 'jeu') { state = 'pause'; sound.suspend(); if (input.tactile) hudEl.hidden = true; touch.show(false); layout(); if (sim.phase === 'over') finish(); else menu.show('pause'); } else if (locked) sound.resume(); };
+  touch.onPause = () => input.leave(); touch.onTap = () => { if (!me.alive && !sim.nonstop) nextSpec(1); };
   input.onLockFailed = () => { if (state === 'jeu') { state = 'pause'; menu.show('pause'); menu.note('Le navigateur n’a pas laissé le jeu prendre la souris. Attendez une seconde, puis cliquez sur Reprendre.'); } };
   function finish() {
     const mine = sim.score[me.team], other = sim.score[me.team === 0 ? 1 : 0];
     menu.show('fin', `${mine === other ? 'Égalité' : mine > other ? 'Victoire' : 'Défaite'}, ${sim.score[me.team]} à ${sim.score[me.team === 0 ? 1 : 0]}. Vous : ${me.kills} élimination${me.kills > 1 ? 's' : ''}, ${me.deaths} mort${me.deaths > 1 ? 's' : ''}.`);
   }
-  document.addEventListener('mousedown', () => { if (state === 'jeu' && !me.alive && !sim.nonstop) nextSpec(1); });
+  document.addEventListener('mousedown', () => { if (state === 'jeu' && !input.tactile && !me.alive && !sim.nonstop) nextSpec(1); });
   window.addEventListener('beforeunload', (e) => { if (state === 'jeu' && !params.has('test')) e.preventDefault(); });
-  window.addEventListener('resize', () => quality.apply());
+  window.addEventListener('resize', layout);
   function nextSpec(step: number) {
     const mates = sim.players.filter((p) => p.team === me.team && p.alive); if (!mates.length) { spec = -1; return; }
     const i = mates.findIndex((p) => p.id === spec); spec = mates[(i + step + mates.length) % mates.length].id;
@@ -130,13 +147,13 @@ async function boot() {
       case 'hit':
         fx.hit(e.pos, e.dir, e.part === 'tete'); if (!playing) break;
         if (e.by === me.id) { hud.hitMark(false, e.part === 'tete'); sound.ui(e.part === 'tete' ? 'head' : 'hit', e.part === 'tete' ? 0.42 : 0.5); }
-        if (e.id === me.id) { hud.hurt(e.from.x, e.from.z, e.dmg, clock); sound.ui('hurt', 0.7); }
+        if (e.id === me.id) { hud.hurt(e.from.x, e.from.z, e.dmg, clock); sound.ui('hurt', 0.7); buzz(28); }
         break;
       case 'kill': {
         deadAt.set(e.id, { t: sim.time, x: e.dir.x, z: e.dir.z }); if (!playing) break;
         const by = sim.players[e.by], v = sim.players[e.id];
         hud.kill(sim, by, v, e.head, me, clock);
-        if (by === me) { hud.hitMark(true, e.head); sound.ui('kill', 0.5); }
+        if (by === me) { hud.hitMark(true, e.head); sound.ui('kill', 0.5); buzz(45); }
         if (v === me) { spec = by.id; hud.say('À terre', `${by.name}, à ${Math.round(Math.hypot(by.pos.x - v.pos.x, by.pos.z - v.pos.z))} m${e.head ? ', en pleine tête' : ''}`, null, clock, 2.6); killcamEnd = clock + (sim.nonstop ? 9 : 1.8); }
         else if (e.id === spec) nextSpec(1);
         break;
@@ -144,7 +161,7 @@ async function boot() {
       case 'spawn': {
         const p = sim.players[e.id]; prev[e.id] = snap(p); deadAt.delete(e.id);
         if (p !== me) break;
-        spec = -1; vm.equip(); input.yaw = me.yaw; input.pitch = 0; camY = me.eyeY; viewKickP = viewKickY = 0; hud.quiet();
+        spec = -1; vm.equip(); input.yaw = me.yaw; input.pitch = 0; camY = me.eyeY; viewKickP = viewKickY = 0; hud.quiet(); touch.calm();
         if (playing) sound.ui('bolt', 0.4);
         break;
       }
@@ -165,7 +182,7 @@ async function boot() {
         if (won) sound.bells(4, 1); else sound.ui('horn', 0.4, 1, 0, 0.3); break;
       }
       case 'swap': if (playing) setTimeout(() => hud.say('Changement de camp', `Vous rejoignez : ${SIDE_NAME[sim.sideOf(me.team)]}`, sim.sideOf(me.team), clock, 3.2), 50); break;
-      case 'match-end': if (playing) document.exitPointerLock(); break;
+      case 'match-end': if (playing) input.leave(); break;
     }
   }
   let killcamEnd = 0;
@@ -177,9 +194,22 @@ async function boot() {
     nextSpec(1); return spec >= 0 ? sim.players[spec] : me;
   }
 
+  const buzz = (ms: number) => { if (input.tactile) navigator.vibrate?.(ms); };
+  let overFor = 0, autoUntil = 0;
+  /** Au doigt : aide à la visée, puis tir automatique quand le viseur reste sur un ennemi. */
+  function help(c: Cmd): Cmd {
+    if (!me.alive || sim.phase !== 'live') { input.brake = 1; overFor = 0; return c; }
+    const a = aid(sim, me, input.yaw, input.pitch); input.brake = 1 - (1 - ASSIST.brake) * a.near;
+    if (touch.aiming || c.fwd || c.side || c.buttons & Btn.Fire || sim.time < autoUntil) { const [y, p] = nudge(a, DT); c.yaw = input.yaw += y; c.pitch = input.pitch = clamp(input.pitch + p, -1.54, 1.54); }
+    if (!settings.auto) return c;
+    overFor = a.over ? overFor + DT : 0; if (overFor > ASSIST.delay) autoUntil = sim.time + ASSIST.linger;
+    if (sim.time < autoUntil) c.buttons |= Btn.Fire;
+    return c;
+  }
+
   const cmds = new Map<number, Cmd>();
   function tick(playing: boolean) {
-    if (playing) cmds.set(0, input.sample()); else cmds.clear();
+    if (playing) { const c = input.sample(); cmds.set(0, input.tactile ? help(c) : c); } else cmds.clear();
     sim.players.forEach((p, i) => { const s = prev[i]; s.x = p.pos.x; s.y = p.pos.y; s.z = p.pos.z; s.yaw = p.yaw; s.pitch = p.pitch; s.crouch = p.crouch; s.eye = p.eyeY; });
     sim.step(cmds); handleEvents(playing);
   }
@@ -219,7 +249,7 @@ async function boot() {
     // Visée : on rapproche l'image et on ralentit la souris d'autant
     aim += ((first ? me.aim : 0) - aim) * (1 - Math.exp(-dt * 26)); if (aim < 0.002) aim = 0;
     const half = Math.tan((settings.fov * DEG) / 2) / lerp(1, KR7.zoom, aim * aim * (3 - 2 * aim)); input.zoom = half / Math.tan((settings.fov * DEG) / 2);
-    camera.fov = (2 * Math.atan(half)) / DEG; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    camera.fov = (2 * Math.atan(half)) / DEG; camera.aspect = stage.w / stage.h; camera.updateProjectionMatrix();
     if (first) {
       const y = lerp(prev[0].eye, me.eyeY, a);
       camY += clamp(y - camY, -0.4, 0.4) * (1 - Math.exp(-dt * 28)); if (Math.abs(y - camY) > 0.35 || !me.grounded) camY = y; // lisse les marches
@@ -262,8 +292,9 @@ async function boot() {
     }
     input.mx = input.my = 0;
     if (inGame) {
-      const px = (Math.tan(spreadAngle(me)) / Math.tan((camera.fov * DEG) / 2)) * (innerHeight / 2);
+      const px = (Math.tan(spreadAngle(me)) / Math.tan((camera.fov * DEG) / 2)) * (stage.h / 2);
       hud.update(sim, me, V, { dt, now: clock, yaw: first ? input.yaw : V.yaw, gap: 3 + Math.min(px, 70), playing: first && aim < 0.5, fps: settings.fps ? `${Math.round(quality.fps)} images/s, finesse ${Math.round(quality.scale * 100)} %` : null });
+      if (input.tactile) touch.update(me);
       hud.scores(sim, me, playing && input.held('scores'));
       if (playing) sound.setListener(camera.position, camera.rotation.y, dt);
     } else hudEl.hidden = true;
@@ -275,12 +306,12 @@ async function boot() {
   const caches: THREE.Object3D[] = []; vm.scene.traverse((o) => { if (!o.visible) { caches.push(o); o.visible = true; } });
   fx.prepare(() => smoke.prepare(() => { renderer.clear(); renderer.render(scene, camera); renderer.render(vm.scene, vm.camera); }));
   for (const o of caches) o.visible = false; renderer.shadowMap.needsUpdate = true;
-  roundReset(); menu.show('accueil', matchMedia('(any-pointer: fine)').matches ? undefined : 'Krooven se joue avec un clavier et une souris : ouvrez cette page sur un ordinateur.');
+  roundReset(); menu.show('accueil');
   requestAnimationFrame(frame); void sound.prepare();
 
   if (params.has('test')) {
     // Sonde pour les tests automatiques, absente en jeu normal
-    Object.assign(window, { krooven: { get sim() { return sim; }, vm, get me() { return me; }, get state() { return state; }, input, camera, renderer, quality, stats, scenery, models, level, settings, tick, THREE, film, sound, hud, fx, smoke, get prev() { return prev; } } });
+    Object.assign(window, { krooven: { get sim() { return sim; }, vm, get me() { return me; }, get state() { return state; }, input, camera, renderer, quality, stats, scenery, models, level, settings, tick, THREE, film, sound, hud, fx, smoke, touch, stage, get prev() { return prev; } } });
   }
 }
 

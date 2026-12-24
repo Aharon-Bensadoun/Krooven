@@ -10,14 +10,18 @@
 }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: var(--encre); color: var(--ecume); font: 500 18px/1.4 var(--texte); user-select: none; }
-canvas#vue { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+html, body { position: fixed; inset: 0; overscroll-behavior: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+/* La scène garde les marges de l'encoche, même couchée */
+#scene { position: fixed; left: 0; top: 0; overflow: hidden; container-type: size; --mh: env(safe-area-inset-top, 0px); --md: env(safe-area-inset-right, 0px); --mb: env(safe-area-inset-bottom, 0px); --mg: env(safe-area-inset-left, 0px); }
+#scene.couchee { transform-origin: 0 0; transform: rotate(90deg) translateY(-100%); --mh: env(safe-area-inset-right, 0px); --md: env(safe-area-inset-bottom, 0px); --mb: env(safe-area-inset-left, 0px); --mg: env(safe-area-inset-top, 0px); }
+canvas#vue { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 [hidden] { display: none !important; }
 button, select, input { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--soleil); outline-offset: 3px; }
 .corsaires { --camp: var(--corsaires); } .vigie { --camp: var(--vigie); }
 
 /* --- Interface de jeu --- */
-#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px rgba(8, 14, 20, .75); font-variant-numeric: tabular-nums; }
+#hud { position: absolute; inset: 0; pointer-events: none; text-shadow: 0 1px 3px rgba(8, 14, 20, .75); font-variant-numeric: tabular-nums; }
 .viseur { position: absolute; left: 50%; top: 50%; }
 .viseur i { position: absolute; background: #d8fff2; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55); }
 .viseur i:nth-child(-n+2) { width: 9px; height: 2px; top: -1px; } .viseur i:nth-child(n+3) { width: 2px; height: 9px; left: -1px; }
@@ -41,12 +45,12 @@ button, select, input { font: inherit; color: inherit; }
 .fil div { padding: 3px 11px; background: rgba(13, 24, 32, .62); font-weight: 600; font-size: 17px; } .fil div.moi { box-shadow: inset 0 0 0 1px var(--soleil); }
 .fil span { color: var(--camp); } .fil svg { width: 34px; height: 13px; margin: 0 9px -1px; fill: var(--ecume); } .fil .tete { color: var(--soleil); margin-right: 8px; }
 .annonce { position: absolute; left: 50%; top: 21%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity .25s; white-space: nowrap; }
-.annonce.vue { opacity: 1; } .annonce b { display: block; font: 400 clamp(30px, 4.4vw, 58px)/1.05 var(--pochoir); color: var(--camp, var(--ecume)); } .annonce span { font-size: 22px; }
+.annonce.vue { opacity: 1; } .annonce b { display: block; font: 400 clamp(30px, 4.4cqw, 58px)/1.05 var(--pochoir); color: var(--camp, var(--ecume)); } .annonce span { font-size: 22px; }
 .degats { position: absolute; left: 50%; top: 50%; } .degats i { position: absolute; left: -45px; top: -165px; width: 90px; height: 26px; transform-origin: 45px 165px; background: radial-gradient(ellipse at 50% 100%, rgba(255, 70, 50, .95), transparent 70%); clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%); }
 .voile { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(150, 18, 10, .75)); }
 .spectateur { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); text-align: center; font-size: 21px; } .spectateur b { font-weight: 700; } .spectateur small { display: block; font-size: 17px; color: var(--sourdine); }
 .fps { position: absolute; left: 18px; top: 152px; font-size: 14px; color: var(--sourdine); }
-.tableau { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(760px, 92vw); padding: 24px 28px; background: rgba(13, 24, 32, .88); text-shadow: none; }
+.tableau { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(760px, 92cqw); padding: 24px 28px; background: rgba(13, 24, 32, .88); text-shadow: none; }
 .tableau table { width: 100%; border-collapse: collapse; } .tableau caption { text-align: left; font: 400 24px/1.6 var(--pochoir); color: var(--camp); }
 .tableau th { font-weight: 500; font-size: 15px; color: var(--sourdine); text-align: right; } .tableau td { padding: 3px 0; text-align: right; font-size: 19px; } .tableau :is(th, td):first-child { text-align: left; } .tableau tr.moi { color: var(--soleil); } .tableau tr.mort { opacity: .45; } .tableau table + table { margin-top: 16px; }
 
@@ -72,4 +76,38 @@ button, select, input { font: inherit; color: inherit; }
   .choix span { padding: 6px 8px; font-size: 17px; } .choix span small { margin-top: 1px; font-size: 14px; } .actions { margin: 12px 0; } .actions button { padding: 9px 26px; font-size: 20px; } .reglages { gap: 3px 14px; font-size: 16px; } .reglages select { padding: 2px 8px; }
 }
 @media (max-width: 760px) { .touches { justify-self: start; margin-top: 14px; } #menu { grid-template-columns: 1fr; background: rgba(11, 20, 28, .78); } .choix { grid-auto-flow: row; grid-template-columns: 1fr 1fr; } }
+
+/* --- Commandes au doigt --- */
+#tactile { --u: clamp(.84px, calc(100cqh / 390), 1.45px); position: absolute; inset: 0; touch-action: none; }
+#tactile button { position: absolute; display: grid; place-items: center; width: calc(var(--d) * var(--u)); height: calc(var(--d) * var(--u)); right: calc(var(--x) * var(--u) - var(--d) * var(--u) / 2 + var(--md)); bottom: calc(var(--y) * var(--u) - var(--d) * var(--u) / 2 + var(--mb)); border: 0; padding: 0; border-radius: 50%; background: rgba(13, 24, 32, .42); box-shadow: inset 0 0 0 1.5px rgba(245, 236, 220, .5); touch-action: none; transition: background .1s, opacity .15s; }
+#tactile svg { width: 52%; height: 52%; fill: var(--ecume); pointer-events: none; }
+#tactile .b-feu { --d: 86; --x: 122; --y: 98; background: rgba(226, 86, 59, .62); } #tactile .b-saut { --d: 58; --x: 36; --y: 102; } #tactile .b-accroupi { --d: 54; --x: 57; --y: 38; } #tactile .b-visee { --d: 60; --x: 62; --y: 168; } #tactile .b-fumee { --d: 54; --x: 134; --y: 184; } #tactile .b-recharge { --d: 54; --x: 200; --y: 144; }
+#tactile :is(.b-pause, .b-scores) { --d: 44; bottom: auto; top: calc(10px + var(--mh)); } #tactile .b-pause { --x: 34; } #tactile .b-scores { --x: 86; }
+#tactile button.presse { background: var(--soleil); } #tactile button.actif { background: var(--ecume); } #tactile button:is(.presse, .actif) svg { fill: var(--encre); } #tactile button.vide { opacity: .35; } #tactile button.alerte { box-shadow: inset 0 0 0 2.5px var(--alerte); }
+#tactile.mort button:not(.b-pause, .b-scores, .b-saut), #tactile.scores :is(.manche, button:not(.b-pause, .b-scores)) { opacity: 0; }
+.manche { position: absolute; left: calc(98 * var(--u) + var(--mg)); top: auto; bottom: calc(92 * var(--u) + var(--mb)); width: calc(116 * var(--u)); height: calc(116 * var(--u)); margin: calc(-58 * var(--u)); margin-bottom: calc(-58 * var(--u)); border-radius: 50%; background: rgba(13, 24, 32, .26); box-shadow: inset 0 0 0 1.5px rgba(245, 236, 220, .42); opacity: .75; pointer-events: none; }
+.manche.pris { opacity: 1; } .manche i { position: absolute; inset: 27%; border-radius: 50%; background: rgba(245, 236, 220, .78); }
+.au-doigt .radar { left: calc(12px + var(--mg)); top: calc(10px + var(--mh)); width: 152px; height: 102px; } .au-doigt .fps { left: calc(12px + var(--mg)); top: calc(116px + var(--mh)); }
+.au-doigt .score { top: calc(10px + var(--mh)); gap: 12px; } .au-doigt .score b { font-size: 28px; } .au-doigt .chrono { min-width: 78px; font-size: 25px; }
+.au-doigt .fil { right: calc(12px + var(--md)); top: calc(62px + var(--mh)); gap: 3px; } .au-doigt .fil div { padding: 1px 8px; font-size: 14px; } .au-doigt .fil div:nth-last-child(n+4) { display: none; }
+.au-doigt :is(.vie, .munitions) { bottom: calc(10px + var(--mb)); gap: 8px; } .au-doigt .vie { left: auto; right: calc(50% + 22px); } .au-doigt .munitions { right: auto; left: calc(50% + 22px); }
+.au-doigt :is(.vie, .munitions) b { font-size: 36px; } .au-doigt .vie .jauge { width: 84px; order: -1; } .au-doigt .vie .jauge i { transform-origin: right; } .au-doigt .munitions em { display: none; } .au-doigt .munitions span { font-size: 19px; } .au-doigt .munitions u svg { width: 13px; height: 24px; }
+.au-doigt .spectateur { bottom: 62px; font-size: 18px; } .au-doigt .spectateur small { font-size: 15px; } .au-doigt .annonce span { font-size: 18px; } .au-doigt .annonce b { font-size: clamp(26px, 4.4cqw, 48px); }
+.au-doigt .tableau { width: min(860px, calc(100cqw - 24px - var(--mg) - var(--md))); padding: 12px 18px; } .au-doigt .tableau:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; } .au-doigt .tableau table + table { margin-top: 0; } .au-doigt .tableau td { padding: 0; font-size: 15px; } .au-doigt .tableau caption { font-size: 18px; line-height: 1.3; } .au-doigt .tableau th { font-size: 13px; }
+
+/* --- Menu au téléphone --- */
+.debout { display: none; }
+#menu.au-doigt { touch-action: pan-y; -webkit-overflow-scrolling: touch; padding: max(18px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+#menu.au-doigt .touches { align-self: end; grid-template-columns: auto; max-width: 300px; font-size: 16px; line-height: 1.25; } #menu.au-doigt .touches span { margin-bottom: 6px; }
+#menu.au-doigt .reglages { gap: 6px 14px; } #menu.au-doigt .reglages input[type=range] { height: 32px; } #menu.au-doigt .reglages input[type=checkbox] { width: 26px; height: 26px; } #menu.au-doigt .reglages select { min-height: 38px; }
+@media (max-width: 760px) and (orientation: portrait) {
+  #menu.au-doigt { align-items: start; } #menu.au-doigt .debout { display: block; margin-top: 6px; color: var(--soleil); } #menu.au-doigt .actions button { flex: 1; padding-inline: 10px; font-size: 20px; white-space: nowrap; } #menu.au-doigt .touches { justify-self: stretch; max-width: none; margin-top: 18px; }
+}
+/* Téléphone couché : le titre et Jouer à gauche, les choix à droite, sans avoir à défiler */
+@media (max-height: 480px) and (orientation: landscape) {
+  #menu.au-doigt { display: block; background: rgba(11, 20, 28, .74); } #menu.au-doigt .touches { display: none; }
+  #menu.au-doigt main { display: grid; grid-template-columns: minmax(230px, 5fr) 7fr; column-gap: 32px; grid-template-rows: auto auto auto auto 1fr; } #menu.au-doigt main > * { grid-column: 1; } #menu.au-doigt .options { grid-column: 2; grid-row: 1 / span 5; }
+  #menu.au-doigt h1 { font-size: 46px; } #menu.au-doigt .accroche { margin: 6px 0 8px; font-size: 17px; } #menu.au-doigt .actions { margin: 6px 0 10px; } #menu.au-doigt .actions button { flex: 1; padding: 10px 12px; }
+  #menu.au-doigt fieldset { margin-bottom: 9px; } #menu.au-doigt legend { margin-bottom: 4px; font-size: 16px; } #menu.au-doigt .choix { grid-auto-flow: row; grid-template-columns: 1fr 1fr; } #menu.au-doigt .choix span { padding: 7px 8px; font-size: 17px; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

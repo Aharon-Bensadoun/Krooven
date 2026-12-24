@@ -2,15 +2,22 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0d1820" />
   <title>Krooven</title>
-  <meta name="claude:search" content="Krooven, jeu de tir tactique en 3D à la première personne, dans le genre de Counter-Strike. On joue seul, à cinq contre cinq avec des bots, au clavier et à la souris, dans un port méditerranéen au style dessin animé. Deux modes : en continu ou par manches. Aussi appelé FPS ou shooter." />
+  <meta name="claude:search" content="Krooven, jeu de tir tactique en 3D à la première personne, dans le genre de Counter-Strike. On joue seul, à cinq contre cinq avec des bots, au clavier et à la souris ou au doigt sur téléphone et tablette, dans un port méditerranéen au style dessin animé. Deux modes : en continu ou par manches. Aussi appelé FPS ou shooter." />
   <meta name="description" content="Tir tactique dans un port méditerranéen, juste après l'orage. Jouable dans le navigateur." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23e2563b' d='M4 4h24v24L16 20 4 28z'/%3E%3C/svg%3E" />
 </head>
 <body>
-  <canvas id="vue"></canvas>
-  <div id="hud" hidden></div>
+  <div id="scene">
+    <canvas id="vue"></canvas>
+    <div id="hud" hidden></div>
+    <div id="tactile" hidden></div>
+  </div>
   <div id="menu"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

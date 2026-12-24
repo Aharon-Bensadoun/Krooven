@@ -13,6 +13,8 @@ export class Sound {
   private vol = 0.7;
   private ambient: GainNode | null = null;
   private nextGull = 6;
+  /** Sur téléphone : placement des sons plus simple, bien moins coûteux. */
+  light = false;
   private listener: Vec3 = { x: 0, y: 0, z: 0 };
 
   /** Fabrique les sons un par un pendant que le menu est affiché, sans jamais bloquer l'image. */
@@ -71,7 +73,7 @@ export class Sound {
     const s = c.createBufferSource(), g = c.createGain(), f = c.createBiquadFilter(), pan = c.createPanner();
     s.buffer = this.buf[n]; s.playbackRate.value = rate * (0.97 + Math.random() * 0.06); g.gain.value = gain * (muffled ? 0.62 : 1);
     f.type = 'lowpass'; f.frequency.value = (muffled ? 1500 : 19000) / (1 + d * (muffled ? 0.02 : 0.045));
-    pan.panningModel = 'HRTF'; pan.distanceModel = 'inverse'; pan.refDistance = ref; pan.rolloffFactor = 1.15;
+    pan.panningModel = this.light ? 'equalpower' : 'HRTF'; pan.distanceModel = 'inverse'; pan.refDistance = ref; pan.rolloffFactor = 1.15;
     pan.positionX.value = p.x; pan.positionY.value = p.y; pan.positionZ.value = p.z;
     s.connect(f).connect(g).connect(pan).connect(this.sfx);
     const w = c.createGain(); w.gain.value = Math.min(0.8, 0.15 + d * 0.014); pan.connect(w).connect(this.wet);

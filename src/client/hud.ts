@@ -12,6 +12,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** Interface de jeu. Le DOM n'est touché que lorsqu'une valeur change. */
 export class Hud {
+  /** Textes pour le doigt plutôt que pour la souris. */
+  tactile = false;
   private q = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s)!;
   private cache = new Map<string, string>();
   private radarBg: HTMLCanvasElement;
@@ -93,7 +95,7 @@ export class Hud {
       this.set('g', String(g), () => { this.cross[0].style.left = `${-g - 9}px`; this.cross[1].style.left = `${g}px`; this.cross[2].style.top = `${-g - 9}px`; this.cross[3].style.top = `${g}px`; });
     }
     this.set('fps', o.fps ?? '', (v) => { const f = this.q('.fps'); f.hidden = !v; f.textContent = v; });
-    this.set('spec', me.alive || sim.phase === 'over' ? '' : sim.nonstop ? `Retour dans <b>${Math.max(1, Math.ceil(me.respawnAt - sim.time))}</b>` : view === me ? 'Vous êtes à terre' : `Vous suivez <b>${esc(view.name)}</b><small>Clic : joueur suivant. Espace : accélérer.</small>`, (v) => { const e = this.q('.spectateur'); e.hidden = !v; e.innerHTML = v; });
+    this.set('spec', me.alive || sim.phase === 'over' ? '' : sim.nonstop ? `Retour dans <b>${Math.max(1, Math.ceil(me.respawnAt - sim.time))}</b>` : view === me ? 'Vous êtes à terre' : `Vous suivez <b>${esc(view.name)}</b><small>${this.tactile ? 'Touchez l’écran : joueur suivant. Bouton de saut : accélérer.' : 'Clic : joueur suivant. Espace : accélérer.'}</small>`, (v) => { const e = this.q('.spectateur'); e.hidden = !v; e.innerHTML = v; });
 
     this.touch = Math.max(0, this.touch - o.dt * 5); this.q('.touche').style.opacity = String(Math.min(1, this.touch));
     this.veil = Math.max(0, this.veil - o.dt * 1.8); this.q('.voile').style.opacity = String(Math.min(0.85, this.veil + (me.alive && me.hp < 30 ? 0.22 : 0)));

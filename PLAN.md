@@ -66,12 +66,14 @@ Style retenu : **dessin animé**, comme les personnages. Demandée le 23 décemb
 4. **Fumée** : un fumigène à lancer, dont la fumée arrête la vue des bots et que les balles trouent.
 5. **Sons** : tirs, pas selon le sol, impacts, ambiance de port.
 
-État au 24 décembre 2026 : matières et décor faits (points 1 et 2), poussière dorée et mouettes en place. Mesuré ce jour sur l'Intel Iris Xe libre, en 1080p : 61 à 64 images/s en qualité haute sans limite, 59 en automatique sur un écran 60 Hz, 17 Mo à charger. Restent la lumière finale, la fumée et les sons.
+État au 24 décembre 2026 : matières, décor et fumée faits (points 1, 2 et 4), poussière dorée et mouettes en place. Mesuré ce jour sur l'Intel Iris Xe, en 1080p : 61 à 64 images/s en qualité haute sans limite, 59 avec trois nuages de fumée ouverts, 58 à 59 en automatique sur un écran 60 Hz, 17 Mo à charger. Restent la lumière finale et les sons.
+
+**Jeu au doigt** (demandé le 24 décembre 2026) : fait. Manche, regard, boutons, aide à la visée, tir automatique, image couchée si le téléphone reste debout. Essayé sur téléphones et tablette imités dans Chrome ; avec un processeur ralenti quatre fois, 44 à 50 images/s. Reste à essayer sur de vrais téléphones, surtout un iPhone.
 
 Terminée quand :
 
 - Des vues comparées avant / après de chaque voie et de chaque site montrent un décor du même style que les personnages, sans raccord ni trou visible.
-- Les collisions, les lignes de vue et les 24 tests restent justes ; la fumée a ses propres tests.
+- Les collisions, les lignes de vue et tous les tests restent justes ; la fumée a ses propres tests.
 - 60 images/s tenues sur l'Intel Iris Xe en 1080p, fumée comprise, et moins de 40 Mo à charger, mesurés après coup.
 - Une partie complète se joue avec de vraies entrées, sans erreur.
 
