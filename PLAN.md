@@ -66,7 +66,7 @@ Style retenu : **dessin animé**, comme les personnages. Demandée le 23 décemb
 4. **Fumée** : un fumigène à lancer, dont la fumée arrête la vue des bots et que les balles trouent.
 5. **Sons** : tirs, pas selon le sol, impacts, ambiance de port.
 
-État au 24 décembre 2026 : matières et décor faits (points 1 et 2), poussière dorée et mouettes en place. Restent la lumière finale, la fumée, les sons, et la mesure de fluidité sur une puce Intel libre.
+État au 24 décembre 2026 : matières et décor faits (points 1 et 2), poussière dorée et mouettes en place. Mesuré ce jour sur l'Intel Iris Xe libre, en 1080p : 61 à 64 images/s en qualité haute sans limite, 59 en automatique sur un écran 60 Hz, 17 Mo à charger. Restent la lumière finale, la fumée et les sons.
 
 Terminée quand :
 
