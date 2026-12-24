@@ -49,6 +49,12 @@ export class Effects {
     this.group.add(this.pts);
   }
 
+  /** Dessine une fois chaque effet, à vide : ses images partent sur la puce avant le premier tir. */
+  prepare(draw: () => void) {
+    const all = [this.decals, this.tracers, this.flashes, this.shells];
+    for (const m of all) m.count = 1;
+    draw(); for (const m of all) m.count = 0;
+  }
   clear() { this.dn = 0; this.decals.count = 0; this.life.fill(0); this.tr.forEach((t) => (t.t = 9)); this.sh.forEach((s) => (s.t = 9)); }
 
   private part(p: Vec3, vx: number, vy: number, vz: number, col: readonly number[], alpha: number, size: number, life: number, grow: number, grav: number) {

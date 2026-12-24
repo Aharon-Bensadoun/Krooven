@@ -27,9 +27,9 @@ export class Input {
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.el;
       if (!this.locked) this.release();
-      this.onLockChange(this.locked);
+      if (this.locked || !this.entering) this.onLockChange(this.locked);
     });
-    document.addEventListener('pointerlockerror', () => this.onLockFailed());
+    document.addEventListener('pointerlockerror', () => { if (!this.entering) this.onLockFailed(); });
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       // Certains navigateurs envoient parfois un saut aberrant au verrouillage de la souris
@@ -50,12 +50,22 @@ export class Input {
     window.addEventListener('blur', () => this.release());
   }
 
-  async lock() {
+  private entering = false;
+  /** Prend la souris, puis passe en plein écran. Dans une page intégrée, le plein écran relâche la souris : on la reprend. */
+  async enter(full: boolean) {
+    const held = () => document.pointerLockElement === this.el;
+    this.entering = true; await this.lock(); if (full) await this.fullscreen();
+    // Certains navigateurs ne préviennent pas : on vérifie, et on redemande au besoin
+    for (let i = 0; i < 5 && !held(); i++) { await new Promise((ok) => setTimeout(ok, i ? 120 : 20)); if (!held()) await this.lock(); }
+    this.entering = false; if (!held()) this.onLockFailed();
+  }
+
+  private async lock() {
     try {
       // Souris brute, sans l'accélération de Windows, quand le navigateur le permet
       await (this.el.requestPointerLock({ unadjustedMovement: true }) as unknown as Promise<void> | undefined);
     } catch {
-      try { await (this.el.requestPointerLock() as unknown as Promise<void> | undefined); } catch { this.onLockFailed(); }
+      try { await (this.el.requestPointerLock() as unknown as Promise<void> | undefined); } catch { /* refusé : enter() s'en charge */ }
     }
   }
   /** Plein écran : Ctrl et W ne ferment plus l'onglet, seul Échap rend la main. */

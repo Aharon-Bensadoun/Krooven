@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './gltf';
 import type { Side } from '../sim/types';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -74,7 +74,7 @@ function mirror(g: THREE.BufferGeometry) {
 }
 
 export async function loadModels(anisotropy: number): Promise<Models> {
-  const loader = new GLTFLoader();
+  const loader = gltfLoader();
   const textures = (m: THREE.MeshStandardMaterial) => { for (const t of [m.map, m.normalMap]) if (t) t.anisotropy = anisotropy; return { map: m.map!, normalMap: m.normalMap }; };
   const skin = async (name: string): Promise<Skin> => {
     const g = await loader.loadAsync(`./perso/${name}.glb`), meshes: THREE.SkinnedMesh[] = []; let raw: Record<string, number[]> | null = null;

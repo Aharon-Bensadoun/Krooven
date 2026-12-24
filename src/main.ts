@@ -84,7 +84,7 @@ async function boot() {
   async function enter(fresh: boolean) {
     await sound.start();
     if (fresh) newGame();
-    state = 'jeu'; menu.hide(); hudEl.hidden = false; await input.lock(); if (settings.plein) await input.fullscreen();
+    state = 'jeu'; menu.hide(); hudEl.hidden = false; await input.enter(settings.plein);
   }
   menu.onPlay = () => void enter(true);
   menu.onResume = () => void enter(false);
@@ -264,7 +264,11 @@ async function boot() {
   // Prépare les programmes graphiques pour éviter un accroc au premier tir
   camera.position.set(-34, 1.7, -22); camera.lookAt(0, 1.6, -21); vm.setSide('vigie');
   renderer.compile(scene, camera); renderer.compile(vm.scene, vm.camera);
-  roundReset(); menu.show('accueil'); requestAnimationFrame(frame); void sound.prepare();
+  const caches: THREE.Object3D[] = []; vm.scene.traverse((o) => { if (!o.visible) { caches.push(o); o.visible = true; } });
+  fx.prepare(() => { renderer.clear(); renderer.render(scene, camera); renderer.render(vm.scene, vm.camera); });
+  for (const o of caches) o.visible = false; renderer.shadowMap.needsUpdate = true;
+  roundReset(); menu.show('accueil', matchMedia('(any-pointer: fine)').matches ? undefined : 'Krooven se joue avec un clavier et une souris : ouvrez cette page sur un ordinateur.');
+  requestAnimationFrame(frame); void sound.prepare();
 
   if (params.has('test')) {
     // Sonde pour les tests automatiques, absente en jeu normal

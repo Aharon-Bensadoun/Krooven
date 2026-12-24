@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gltfLoader } from './gltf';
 import type { Prop, PropKind } from '../sim/map';
 import { SCALE } from '../world/bake';
 
@@ -9,7 +9,7 @@ export interface PropSet { shapes: Partial<Record<PropKind, THREE.BufferGeometry
 export async function loadProps(anisotropy: number): Promise<PropSet> {
   const shapes: PropSet['shapes'] = {}; let map = new THREE.Texture();
   // Sans ces objets, le jeu reste jouable : on démarre quand même
-  const g = await new GLTFLoader().loadAsync('./objets/objets.glb').catch((e: unknown) => { console.error('Objets du port absents', e); return null; });
+  const g = await gltfLoader().loadAsync('./objets/objets.glb').catch((e: unknown) => { console.error('Objets du port absents', e); return null; });
   g?.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { shapes[m.name as PropKind] = m.geometry; map = (m.material as THREE.MeshStandardMaterial).map ?? map; } });
   map.anisotropy = anisotropy;
   return { shapes, map };
