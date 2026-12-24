@@ -70,6 +70,7 @@ Dans les deux cas :
 | `sh outils/objets3d.sh` | Modélise les objets du port à partir des dessins de `ressources/objets`, puis les réunit (ComfyUI local et Blender) ; `outils/loin.py` en tire la version légère, affichée de loin |
 | `node scripts/film.mjs tourne scripts/film-plan.json` | Refilme la vidéo de démonstration image par image avec le vrai moteur ; montage et titres dans `film` |
 | `node scripts/cout.mjs` | Compare le coût de chaque élément du décor |
+| `node scripts/enligne.mjs` | Construit le jeu et le met en ligne sur GitHub Pages (branche `gh-pages`) |
 | `node scripts/bench.mjs` | Mesure la fluidité sur chaque puce graphique (`pnpm dev` doit tourner) |
 
 - `src/sim` : les règles du jeu, sans aucun affichage. Ce code pourra tourner tel quel sur un serveur pour le jeu à plusieurs.
